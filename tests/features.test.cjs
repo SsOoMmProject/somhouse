@@ -54,6 +54,18 @@ test('with nothing turned on the app asks for no feature file and shows nothing 
  assert.equal(b.eval("SomhouseFeatures.page('anything')"), null);
 });
 
+test('a feature can put a badge beside one record, and a broken one leaves the list alone', async () => {
+ const feeding = id => ({id, type: 'feeding', date: '2026-11-20T09:00', category: '분유', amount: '120ml', memo: ''});
+ const b = browser({features: {offline: 'all'}, server: {...family(), data: {records: [feeding('a'), feeding('b')], schedule: [], shopping: []}}});
+ await b.login();
+ assert.doesNotMatch(b.eval("item(data.records[0],'records')"), /표시-/);
+ b.eval("SomhouseFeatures.register({id:'offline',mark:(x,k)=>{if(x.id==='b')throw Error('x');return `표시-${k}-${x.id}`;}})");
+ assert.match(b.eval("item(data.records[0],'records')"), /표시-records-a/);
+ b.context.console = {...console, error() {}};
+ assert.match(b.eval("item(data.records[1],'records')"), /분유/);
+ assert.doesNotMatch(b.eval("item(data.records[1],'records')"), /표시-/);
+});
+
 test('a turned-on feature file is requested once', () => {
  const added = [], b = browser({features: {briefing: 'home'}});
  b.context.document.head = {appendChild: x => added.push(x)};
