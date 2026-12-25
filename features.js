@@ -145,6 +145,20 @@
   const save = (feature, item) => change(feature, 'put', item);
   const remove = (feature, id) => change(feature, 'delete', {id});
 
+  // Who is holding this phone. Two parents often share one Google account, so the account cannot tell them apart;
+  // the name stays on this device, per account.
+  const CAREGIVER = 'somhouse-caregiver-v1', CAREGIVERS = ['엄마', '아빠', '할머니', '할아버지'];
+  function caregivers() { try { return objectOf(JSON.parse(localStorage.getItem(CAREGIVER) || '{}')); } catch { return {}; } }
+  const me = () => String(caregivers()[aiAccount()] || '').slice(0, 10);
+  function setMe(name) {
+    const clean = String(name || '').trim().slice(0, 10), all = caregivers();
+    if (!clean) return me();
+    all[aiAccount()] = clean;
+    try { localStorage.setItem(CAREGIVER, JSON.stringify(all)); } catch {}
+    return clean;
+  }
+  const signature = () => me() || (typeof shared !== 'undefined' && shared ? shared.username : '');
+
   // The baby's birth date (and sex, for growth charts), shared by the features that need an age.
   const profileUi = {open: false};
   const validDay = v => {
@@ -194,7 +208,7 @@
   }
 
   const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, queues, page, click, reset, style,
-    items, stamp, save, remove, profiles, profileCard, ageOn, dayAtMonths, validDay};
+    items, stamp, save, remove, CAREGIVERS, me, setMe, signature, profiles, profileCard, ageOn, dayAtMonths, validDay};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SomhouseFeatures = api;
 })(typeof window !== 'undefined' ? window : this);

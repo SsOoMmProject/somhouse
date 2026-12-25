@@ -100,6 +100,18 @@ test('a save waits for a read in progress unless a feature keeps unsent saves it
  }
 });
 
+test('each phone remembers who holds it, apart from the shared account', async () => {
+ const b = browser();
+ await b.login('family');
+ assert.equal(b.eval('SomhouseFeatures.signature()'), 'family', 'the account until someone says who they are');
+ assert.equal(b.eval("SomhouseFeatures.setMe('  엄마 ')"), '엄마');
+ assert.equal(b.eval('SomhouseFeatures.signature()'), '엄마');
+ assert.equal(b.eval("SomhouseFeatures.setMe('   ')"), '엄마', 'a blank name changes nothing');
+ assert.equal(b.eval("SomhouseFeatures.setMe('아주아주긴이름의보호자님')").length, 10);
+ await b.login('someone@example.com');
+ assert.equal(b.eval('SomhouseFeatures.me()'), '', 'another account starts without a name');
+});
+
 test('a turned-on feature file is requested once', () => {
  const added = [], b = browser({features: {briefing: 'home'}});
  b.context.document.head = {appendChild: x => added.push(x)};
