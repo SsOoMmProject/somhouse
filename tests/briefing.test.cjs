@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 global.Somhouse = require('../service.js');
-const {nextFeeding, nextNap, lastNight, minuteOf, stampOf} = require('../features/briefing.js');
+const {nextFeeding, nextNap, lastNight, between, watchOf, minuteOf, stampOf} = require('../features/briefing.js');
 const {browser, family} = require('./helpers/browser.cjs');
 
 const at = (day, h, m = 0) => `2026-11-${String(day).padStart(2, '0')}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -128,7 +128,7 @@ test('the card appears on home, says what it is and makes no health claim', asyn
  await b.login();
  b.eval("page='home';render()");
  const html = b.get('#content').innerHTML;
- assert.match(html, /오늘의 브리핑/);
+ assert.match(html, /교대 브리핑/);
  assert.match(html, /다음 수유/);
  assert.match(html, /±30분 안에 맞음/);
  assert.match(html, /건강 상태를 판단하지 않아요/);
@@ -139,5 +139,79 @@ test('with no records there is no card', async () => {
  const b = browser({features: {briefing: 'all'}, modules: ['briefing']});
  await b.login();
  b.eval("page='home';render()");
- assert.doesNotMatch(b.get('#content').innerHTML, /오늘의 브리핑/);
+ assert.doesNotMatch(b.get('#content').innerHTML, /교대 브리핑/);
+});
+
+const stampNow = (minutesAgo = 0) => { const d = new Date(Date.now() - minutesAgo * 60000), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const tap = (b, dataset) => b.eval(`SomhouseFeatures.click({dataset:${JSON.stringify(dataset)}})`);
+const home = b => { b.eval("page='home';render()"); return b.get('#content').innerHTML; };
+const saved = b => b.server.settings?.features?.briefing || [];
+const opened = async (server, over = {}) => { const b = browser({features: {briefing: 'all'}, modules: ['briefing'], server, ...over}); await b.login('family'); return b; };
+const withFeeds = (...minutes) => ({...family(), data: {records: minutes.map(m => feed(stampNow(m))), schedule: [], shopping: []}});
+
+test('a watch is what was recorded since it began, and an old one says nothing', () => {
+ const records = [feed(at(21, 3)), feed(at(21, 5), '100ml'), diaper(at(21, 5, 10)), sleep(at(21, 2), at(21, 4))];
+ const x = between(records, minuteOf(at(21, 4)), minuteOf(at(21, 6)) + 1, minuteOf(at(21, 6)));
+ assert.deepEqual([x.feeds, x.ml, x.diapers, x.sleepMinutes], [1, 100, 1, 0]);
+ assert.equal(between(records, minuteOf(at(21, 7)), minuteOf(at(21, 8)), minuteOf(at(21, 8))), null);
+ assert.deepEqual(watchOf({by: '엄마', at: at(21, 4)}, at(21, 6, 30)), {by: '엄마', at: at(21, 4), minutes: 150});
+ assert.equal(watchOf({by: '엄마', at: at(20, 4)}, at(21, 6)), null, 'more than a day ago');
+ assert.equal(watchOf({by: '', at: at(21, 4)}, at(21, 6)), null);
+ assert.equal(watchOf(null, at(21, 6)), null);
+});
+
+test('the first handover asks who holds this phone; after that it is one tap', async () => {
+ const b = await opened(withFeeds(200, 30));
+ assert.match(home(b), /제가 이어받을게요/);
+ await tap(b, {brief: 'take'});
+ assert.equal(saved(b).length, 0, 'nothing is shared before the phone knows whose it is');
+ assert.match(home(b), /이 휴대폰을 쓰는 사람은 누구인가요/);
+ await tap(b, {briefMe: '엄마'});
+ assert.deepEqual(saved(b).map(x => [x.id, x.by]), [['watch', '엄마']]);
+ const html = home(b);
+ assert.match(html, /지금 보는 사람: 엄마/);
+ assert.doesNotMatch(html, /제가 이어받을게요/, 'already on watch');
+});
+
+test('the other phone sees who took over and what happened since, and takes over with one tap', async () => {
+ const server = withFeeds(300, 60);
+ server.settings = {children: [], features: {briefing: [{id: 'watch', by: '아빠', at: stampNow(120)}]}};
+ const b = await opened(server);
+ b.eval("SomhouseFeatures.setMe('엄마')");
+ assert.match(home(b), /지금 보는 사람: 아빠[\s\S]*2시간째[\s\S]*수유 1번 · 120ml/);
+ assert.match(home(b), /제가 이어받을게요 \(엄마\)/);
+ await tap(b, {brief: 'take'});
+ assert.deepEqual(saved(b).map(x => x.by), ['엄마'], 'one tap');
+ assert.match(b.get('#toast').innerHTML, /엄마, 이어받았어요/);
+ await b.eval('toastActions[0].run()');
+ assert.deepEqual(saved(b).map(x => x.by), ['아빠'], 'a slip is taken back');
+});
+
+test('a typed name works, a blank one does not, and names are shown as text', async () => {
+ const b = await opened(withFeeds(30));
+ await tap(b, {brief: 'take'});
+ b.get('#brief-name').value = '  ';
+ await tap(b, {brief: 'name'});
+ assert.equal(saved(b).length, 0);
+ assert.equal(b.alerts.length, 1);
+ b.get('#brief-name').value = '<b>이모';
+ await tap(b, {brief: 'name'});
+ assert.match(home(b), /지금 보는 사람: &lt;b&gt;이모/);
+});
+
+test('the guest can read the briefing but not take over', async () => {
+ const b = browser({features: {briefing: 'all'}, modules: ['briefing'], server: {...withFeeds(200, 30), readOnly: true}});
+ await b.login('guest');
+ const html = home(b);
+ assert.match(html, /교대 브리핑/);
+ assert.doesNotMatch(html, /이어받을게요/);
+});
+
+test('home shows one guess for the next feeding, not two different ones', async () => {
+ const every = Array.from({length: 30}, (_, i) => 60 + i * 180), b = await opened(withFeeds(...every));
+ assert.match(home(b), /다음 수유/);
+ assert.doesNotMatch(home(b), /다음 예상/);
+ const plain = browser({server: withFeeds(...every)});
+ await plain.login('family');
+ assert.match(home(plain), /다음 예상/, 'without the briefing the plain guess stays');
 });
