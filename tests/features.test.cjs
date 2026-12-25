@@ -66,6 +66,40 @@ test('a feature can put a badge beside one record, and a broken one leaves the l
  assert.doesNotMatch(b.eval("item(data.records[1],'records')"), /표시-/);
 });
 
+test("a feature's own records join the day-by-day list, and its page opens from home and the record page", async () => {
+ const feeding = {id: 'a', type: 'feeding', date: '2026-11-20T09:00', category: '분유', amount: '120ml', memo: ''};
+ const server = {...family(), data: {records: [feeding], schedule: [], shopping: []}}, b = browser({features: {meds: 'home'}, server});
+ await b.login();
+ b.eval("recordDays=100000;page='home';render()");
+ assert.doesNotMatch(b.get('#content').innerHTML, /다른 기록/, 'nothing extra before a feature is there');
+ b.eval("SomhouseFeatures.register({id:'meds',entry:{label:'투약 <시험>',page:'meds'},timeline:()=>[{date:'2026-11-20T10:30',text:'약 <b>',page:'meds'},{date:'2026-11-19T08:00',text:'어제 약',page:'meds'}]})");
+ b.eval("page='home';render()");
+ assert.match(b.get('#content').innerHTML, /＋ 다른 기록[\s\S]*data-page="meds">투약 &lt;시험&gt;</);
+ b.eval("page='records';render()");
+ const html = b.get('#content').innerHTML;
+ assert.match(html, /약 &lt;b&gt;[\s\S]*10:30[\s\S]*분유 · 120ml[\s\S]*어제 약/, 'newest first, on the right days');
+ b.eval("filters.records={q:'분유'};render()");
+ assert.doesNotMatch(b.get('#content').innerHTML, /어제 약/, 'a search shows main records only');
+ b.eval("filters.records={};data={records:[],schedule:[],shopping:[]};render()");
+ assert.match(b.get('#content').innerHTML, /어제 약/, 'shown even with no main record');
+});
+
+test('a save waits for a read in progress unless a feature keeps unsent saves itself', async () => {
+ const item = JSON.stringify({id: 'a', type: 'feeding', date: '2026-11-20T09:00', category: '분유', amount: '120ml', memo: ''});
+ for (const queues of [false, true]) {
+  const b = browser({features: {offline: 'all'}});
+  await b.login();
+  if (queues) b.eval("SomhouseFeatures.register({id:'offline',queues:true})");
+  let finish; b.context.held = new Promise(resolve => { finish = resolve; });
+  b.eval('refreshTask=held;var done=false;');
+  const saving = b.eval(`changeItem('records',${item}).then(x=>{done=true;return x;})`);
+  for (let i = 0; i < 5; i++) await b.settle();
+  assert.equal(b.eval('done'), queues);
+  finish(); b.eval('refreshTask=null');
+  assert.equal(await saving, true);
+ }
+});
+
 test('a turned-on feature file is requested once', () => {
  const added = [], b = browser({features: {briefing: 'home'}});
  b.context.document.head = {appendChild: x => added.push(x)};
