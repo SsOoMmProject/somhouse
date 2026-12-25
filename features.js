@@ -89,6 +89,11 @@
   const slot = name => active().map(m => guarded(m, () => m.slots?.[name]?.() || '', '')).join('');
   // A small badge beside one record, such as "waiting to be sent".
   const mark = (item, kind) => active().map(m => guarded(m, () => m.mark?.(item, kind) || '', '')).join('');
+  // Buttons that open the features' own record pages, and their records for the family's day-by-day list.
+  const entries = () => (typeof shared !== 'undefined' && shared?.readOnly ? '' : active().map(m => (m.entry ? `<button type="button" class="secondary" data-page="${esc(m.entry.page)}">${esc(m.entry.label)}</button>` : '')).join(''));
+  const timeline = () => active().flatMap(m => guarded(m, () => m.timeline?.() || [], []));
+  // True when a feature keeps unsent saves and lays them over every read, so a save need not wait for a read to finish.
+  const queues = () => active().some(m => m.queues === true);
   function page(name) {
     for (const m of active()) if (m.pages && Object.hasOwn(m.pages, name)) {
       const {title, view} = m.pages[name];
@@ -188,7 +193,7 @@
     return true;
   }
 
-  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, page, click, reset, style,
+  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, queues, page, click, reset, style,
     items, stamp, save, remove, profiles, profileCard, ageOn, dayAtMonths, validDay};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SomhouseFeatures = api;
