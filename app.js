@@ -318,7 +318,7 @@ function nowCard(){
   const nap=shared?.googleStatus?.nap_alarm;
   if(nap?.enabled&&nap.next)sleepHtml+=`<span class="guess">⏰ 낮잠 알람 ${esc(day(nap.next))} (보통 깬 지 ${esc(Somhouse.duration(nap.usual_minutes))})</span>`;
  }
- return `<section class="now-card" aria-label="지금 아기 상태"><div><p>🍼 마지막 수유</p>${feedHtml}${timerHtml()}</div><div><p>😴 마지막 수면</p>${sleepHtml}${open?`<button class="sleep-toggle wake" data-sleep-end="${esc(open.id)}">☀️ 수면 종료</button>`:'<button class="sleep-toggle" data-sleep-start="1">😴 수면 시작</button>'}</div><div class="diaper-tile"><p>🧷 마지막 기저귀</p>${diaperHtml}<div class="tile-actions">${['소변','대변','둘 다'].map(c=>`<button class="secondary small" data-diaper="${c}">${diaperIcons[c]} ${c}</button>`).join('')}</div></div></section>${handoffStrip()}`;
+ return `<section class="now-card" aria-label="지금 아기 상태"><div><p>🍼 마지막 수유</p>${feedHtml}${timerHtml()}${featureHost.slot('feeding-tile')}</div><div><p>😴 마지막 수면</p>${sleepHtml}${open?`<button class="sleep-toggle wake" data-sleep-end="${esc(open.id)}">☀️ 수면 종료</button>`:'<button class="sleep-toggle" data-sleep-start="1">😴 수면 시작</button>'}${featureHost.slot('sleep-tile')}</div><div class="diaper-tile"><p>🧷 마지막 기저귀</p>${diaperHtml}<div class="tile-actions">${['소변','대변','둘 다'].map(c=>`<button class="secondary small" data-diaper="${c}">${diaperIcons[c]} ${c}</button>`).join('')}</div></div></section>${handoffStrip()}`;
 }
 function homeView(){
   const now=Somhouse.localDateTime();
