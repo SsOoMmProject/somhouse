@@ -6,7 +6,7 @@ function valid(d){
   const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
   const fields=(x,required)=>object(x)&&Object.values(x).every(v=>typeof v==='string')&&required.every(k=>typeof x[k]==='string'&&x[k].length>0);
   if(!object(d)||!['records','schedule','shopping'].every(k=>Array.isArray(d[k])))return false;
-  const need={feeding:['category','amount'],sleep:['category'],diaper:['category'],hospital:['hospital','reason']};
+  const need={feeding:['category','amount'],sleep:['category'],diaper:['category'],hospital:['hospital','reason'],milestone:['title']};
   return d.records.every(x=>Object.hasOwn(need,x?.type)&&fields(x,['id','type','date',...need[x.type]]))
     &&d.schedule.every(x=>fields(x,['id','date','title']))
     &&d.shopping.every(x=>fields(x,['id','title','quantity'])&&(x.done===undefined||['yes','no'].includes(x.done)));
@@ -164,7 +164,7 @@ async function sharedChange(operation,wait=true){
  }finally{busy=false;connectionView();}
 }
 async function changeItem(k,x,remove=false){return sharedChange(()=>remove?shared.remove(k,x.id):shared.put(k,x),!featureHost.queues());}
-const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
+const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],milestone:[['date','날짜','date',1],['title','처음 해낸 일','text',1],['memo','메모','textarea',0]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
 const choices={category:['모유','분유','혼합','기타'],'sleep.category':['낮잠','밤잠'],'diaper.category':['소변','대변','둘 다']};
 const diaperIcons={소변:'💧',대변:'💩','둘 다':'💧💩'};
 // '누구 일정': family, parents and each registered child; '아기' only until a name is registered (or on old items).
@@ -175,7 +175,7 @@ const ADD_CHILD='__add_child__';
 function link(url){try{let u=new URL(url);return ['http:','https:'].includes(u.protocol)?`<a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">상품 링크 ↗</a>`:''}catch{return ''}}
 function sleepText(x){const m=Somhouse.sleepMinutes(x);return `${x.date.slice(11)}${x.end?`~${x.end.slice(x.end.slice(0,10)===x.date.slice(0,10)?11:5).replace('T',' ')}`:''}${m!==null?` (${Somhouse.duration(m)})`:' · 깬 시각 미입력'}`;}
 const icons={분유:'🍼',혼합:'🍼',모유:'🤱',기타:'🍼'};
-function desc(x,k){if(k==='records'&&x.type==='diaper')return `${diaperIcons[x.category]||'🧷'} 기저귀 · ${esc(x.category)}`;if(k==='records'&&x.type==='sleep')return `😴 수면 · ${esc(x.category)} · ${esc(sleepText(x))}`;if(k==='records')return x.type==='feeding'?`${icons[x.category]||'🍼'} ${esc(x.category)} · ${esc(x.amount)}`:`🏥 ${esc(x.hospital)} · ${esc(x.reason)}`;return (k==='schedule'&&x.who?`<span class="who who-${whoClass(x.who)}">${esc(x.who)}</span> `:'')+esc(x.title)+(k==='shopping'?` · ${esc(x.quantity)}`:'')}
+function desc(x,k){if(k==='records'&&x.type==='diaper')return `${diaperIcons[x.category]||'🧷'} 기저귀 · ${esc(x.category)}`;if(k==='records'&&x.type==='sleep')return `😴 수면 · ${esc(x.category)} · ${esc(sleepText(x))}`;if(k==='records'&&x.type==='milestone')return `🌟 처음 해낸 날 · ${esc(x.title)}`;if(k==='records')return x.type==='feeding'?`${icons[x.category]||'🍼'} ${esc(x.category)} · ${esc(x.amount)}`:`🏥 ${esc(x.hospital)} · ${esc(x.reason)}`;return (k==='schedule'&&x.who?`<span class="who who-${whoClass(x.who)}">${esc(x.who)}</span> `:'')+esc(x.title)+(k==='shopping'?` · ${esc(x.quantity)}`:'')}
 // The whole card opens the edit form (delete is inside it); only shopping keeps a one-tap done button.
 function dday(date){
  const today=Somhouse.localDateTime().slice(0,10),n=Math.round((new Date(date.slice(0,10)+'T12:00')-new Date(today+'T12:00'))/86400000);
@@ -823,7 +823,7 @@ function amountField(category,amount){
  const unit=units[category];
  return `<div class="amount-row"><button type="button" class="secondary step" data-step="-1" aria-label="줄이기"${unit?'':' hidden'}>−${unit?unit[1]:''}</button><input name="amount" type="text" inputmode="${unit?'decimal':'text'}" value="${esc(amountParts(category,amount))}" required placeholder="${unit?'':'예: 120ml 또는 15분'}"><span class="unit">${unit?unit[0]:''}</span><button type="button" class="secondary step" data-step="1" aria-label="늘리기"${unit?'':' hidden'}>+${unit?unit[1]:''}</button></div>`;
 }
-function openForm(type,x,preset={},review=''){reviewKey=review;kind=type;editing=x||null;draftId=x?.id||newId();const values=x||{...preset,date:preset.date||(type==='shopping'?'':Somhouse.localDateTime()),...(type==='shopping'&&!preset.quantity?{quantity:'1'}:{}),...(type==='feeding'?{category:preset.category||'분유',amount:preset.amount||(review?'':lastAmount(preset.category||'분유'))}:{})};$('#delete-item').hidden=!x||Boolean(review);$('#formtitle').textContent=(review?'확인 필요 정정 · ':x?'수정 · ':'추가 · ')+({feeding:'수유 기록',sleep:'수면 기록',diaper:'기저귀',hospital:'병원 방문',schedule:'일정',shopping:'구매 목록'}[type]);$('#fields').innerHTML=schemas[type].map(([name,label,t,required])=>`<label class="field">${label}${required?' *':''}${t==='select'?`<select name="${name}" required>${(name==='who'?whoChoices(values.who):choices[type+'.'+name]||choices[name]).map(v=>`<option ${values[name]===v?'selected':''}>${esc(v)}</option>`).join('')}${name==='who'?`<option value="${ADD_CHILD}">＋ 아기 추가…</option>`:''}</select>`:t==='textarea'?`<textarea name="${name}">${esc(values[name]||'')}</textarea>`:type==='feeding'&&name==='amount'?amountField(values.category,values.amount):`<input name="${name}" type="${t}" value="${esc(values[name]||'')}" ${required?'required':''}${name==='amount'?' placeholder="예: 120ml 또는 15분"':''}>`}</label>`).join('');
+function openForm(type,x,preset={},review=''){reviewKey=review;kind=type;editing=x||null;draftId=x?.id||newId();const values=x||{...preset,date:preset.date||(type==='shopping'?'':type==='milestone'?Somhouse.localDateTime().slice(0,10):Somhouse.localDateTime()),...(type==='shopping'&&!preset.quantity?{quantity:'1'}:{}),...(type==='feeding'?{category:preset.category||'분유',amount:preset.amount||(review?'':lastAmount(preset.category||'분유'))}:{})};$('#delete-item').hidden=!x||Boolean(review);$('#formtitle').textContent=(review?'확인 필요 정정 · ':x?'수정 · ':'추가 · ')+({feeding:'수유 기록',sleep:'수면 기록',diaper:'기저귀',hospital:'병원 방문',milestone:'처음 해낸 날',schedule:'일정',shopping:'구매 목록'}[type]);$('#fields').innerHTML=schemas[type].map(([name,label,t,required])=>`<label class="field">${label}${required?' *':''}${t==='select'?`<select name="${name}" required>${(name==='who'?whoChoices(values.who):choices[type+'.'+name]||choices[name]).map(v=>`<option ${values[name]===v?'selected':''}>${esc(v)}</option>`).join('')}${name==='who'?`<option value="${ADD_CHILD}">＋ 아기 추가…</option>`:''}</select>`:t==='textarea'?`<textarea name="${name}">${esc(values[name]||'')}</textarea>`:type==='feeding'&&name==='amount'?amountField(values.category,values.amount):`<input name="${name}" type="${t}" value="${esc(values[name]||'')}" ${required?'required':''}${name==='amount'?' placeholder="예: 120ml 또는 15분"':''}>`}</label>`).join('');
  if(type==='schedule'){
   const select=document.querySelector('#fields select[name="who"]');
   if(select){let last=select.value;select.onchange=async()=>{
@@ -924,19 +924,20 @@ document.addEventListener('click',async e=>{
 $('#close').onclick=$('#cancel').onclick=()=>{if(!busy)$('#dialog').close();};
 $('#delete-item').onclick=async()=>{
  if(busy||!editing)return;
- const k=['feeding','hospital','sleep','diaper'].includes(kind)?'records':kind;
+ const k=['feeding','hospital','sleep','diaper','milestone'].includes(kind)?'records':kind;
  if(confirm('이 항목을 삭제할까요?')&&await changeItem(k,editing,true)){$('#dialog').close();render();}
 };
 $('#dialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('#form').onsubmit=async e=>{
  e.preventDefault();if(busy)return;
- const k=['feeding','hospital','sleep','diaper'].includes(kind)?'records':kind;
+ const k=['feeding','hospital','sleep','diaper','milestone'].includes(kind)?'records':kind;
  const x={...(editing||{}),...Object.fromEntries(new FormData(e.target)),id:editing?.id||draftId};
  if(k==='records'){x.type=kind;delete x.confirm;}if(k==='shopping'&&!x.done)x.done='no';
  for(const field of schemas[kind])x[field[0]]=String(x[field[0]]||'').trim();
  if(kind==='feeding'&&units[x.category]&&/^\d+(\.\d+)?$/.test(x.amount))x.amount+=units[x.category][0];
  if(schemas[kind].some(([name,,,required])=>required&&!x[name])){alert('필수 항목을 입력해 주세요.');return;}
  if(x.url&&!link(x.url)){alert('http 또는 https 상품 링크를 입력해 주세요.');return;}
+ if(kind==='milestone'&&(!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||x.date>Somhouse.localDateTime().slice(0,10))){alert('오늘이나 지난 날짜를 골라 주세요.');return;}
  if(kind==='feeding'&&!Somhouse.hasFeedingUnit(x.amount)&&!confirm('양에 단위가 없어요. 120ml이나 15분처럼 단위를 붙이면 통계와 빠른 기록에 쓰여요.\n이대로 저장할까요?'))return;
  const submit=$('#form button[type="submit"]');submit.disabled=true;
  const review=reviewKey,remembered=JSON.stringify(shared.aliases||{}),asleep=kind==='feeding'?openSleep(x.date):null;
