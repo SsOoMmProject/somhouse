@@ -24,6 +24,7 @@
     shareai: {title: '내 AI 앱으로 보내기', gate: 'none'},
     ask: {title: '기록에 물어보기', gate: 'none'},
     privacy: {title: '개인정보 동의·내 데이터', gate: 'none'},
+    patterns: {title: '일과표·간격 패턴 보기', gate: 'none'},
     meds: {title: '투약·체온 기록', gate: 'privacy'},
     growth: {title: '성장 기록', gate: 'privacy'},
     vaccines: {title: '예방접종·검진 일정', gate: 'privacy'},
