@@ -92,6 +92,8 @@
   // Buttons that open the features' own record pages, and their records for the family's day-by-day list.
   const entries = () => (typeof shared !== 'undefined' && shared?.readOnly ? '' : active().map(m => (m.entry ? `<button type="button" class="secondary" data-page="${esc(m.entry.page)}">${esc(m.entry.label)}</button>` : '')).join(''));
   const timeline = () => active().flatMap(m => guarded(m, () => m.timeline?.() || [], []));
+  // True when a feature shows this itself, so the same thing does not appear twice with two different numbers.
+  const replaces = what => active().some(m => guarded(m, () => m.replaces?.(what) === true, false));
   // True when a feature keeps unsent saves and lays them over every read, so a save need not wait for a read to finish.
   const queues = () => active().some(m => m.queues === true);
   function page(name) {
@@ -145,6 +147,20 @@
   const save = (feature, item) => change(feature, 'put', item);
   const remove = (feature, id) => change(feature, 'delete', {id});
 
+  // Who is holding this phone. Two parents often share one Google account, so the account cannot tell them apart;
+  // the name stays on this device, per account.
+  const CAREGIVER = 'somhouse-caregiver-v1', CAREGIVERS = ['엄마', '아빠', '할머니', '할아버지'];
+  function caregivers() { try { return objectOf(JSON.parse(localStorage.getItem(CAREGIVER) || '{}')); } catch { return {}; } }
+  const me = () => String(caregivers()[aiAccount()] || '').slice(0, 10);
+  function setMe(name) {
+    const clean = String(name || '').trim().slice(0, 10), all = caregivers();
+    if (!clean) return me();
+    all[aiAccount()] = clean;
+    try { localStorage.setItem(CAREGIVER, JSON.stringify(all)); } catch {}
+    return clean;
+  }
+  const signature = () => me() || (typeof shared !== 'undefined' && shared ? shared.username : '');
+
   // The baby's birth date (and sex, for growth charts), shared by the features that need an age.
   const profileUi = {open: false};
   const validDay = v => {
@@ -193,8 +209,8 @@
     return true;
   }
 
-  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, queues, page, click, reset, style,
-    items, stamp, save, remove, profiles, profileCard, ageOn, dayAtMonths, validDay};
+  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, replaces, queues, page, click, reset, style,
+    items, stamp, save, remove, CAREGIVERS, me, setMe, signature, profiles, profileCard, ageOn, dayAtMonths, validDay};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SomhouseFeatures = api;
 })(typeof window !== 'undefined' ? window : this);
