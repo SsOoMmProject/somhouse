@@ -18,6 +18,9 @@
     offline: {title: '오프라인 기록', gate: 'none'},
     quicktext: {title: '키 없이 한 줄 기록', gate: 'none'},
     briefing: {title: '교대 브리핑·패턴 예측', gate: 'none'},
+    quickshare: {title: '가족 공유 빠른 버튼', gate: 'none'},
+    pumping: {title: '유축 기록', gate: 'none'},
+    solids: {title: '이유식 기록', gate: 'none'},
     shareai: {title: '내 AI 앱으로 보내기', gate: 'none'},
     ask: {title: '기록에 물어보기', gate: 'none'},
     privacy: {title: '개인정보 동의·내 데이터', gate: 'none'},
@@ -84,6 +87,8 @@
     }
   }
   const slot = name => active().map(m => guarded(m, () => m.slots?.[name]?.() || '', '')).join('');
+  // A small badge beside one record, such as "waiting to be sent".
+  const mark = (item, kind) => active().map(m => guarded(m, () => m.mark?.(item, kind) || '', '')).join('');
   function page(name) {
     for (const m of active()) if (m.pages && Object.hasOwn(m.pages, name)) {
       const {title, view} = m.pages[name];
@@ -183,7 +188,7 @@
     return true;
   }
 
-  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, page, click, reset, style,
+  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, page, click, reset, style,
     items, stamp, save, remove, profiles, profileCard, ageOn, dayAtMonths, validDay};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SomhouseFeatures = api;
