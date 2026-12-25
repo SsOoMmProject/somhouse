@@ -121,6 +121,7 @@
     id: 'vaccines',
     init() { H.style('vaccines', '.vax-card ul{list-style:none;margin:0 0 6px;padding:0}.vax-card li{padding:5px 0}.vax-card h2{margin:0 0 4px}'); },
     slots: {home: homeCard, schedule: entry},
+    entry: {label: '💉 예방접종·검진', page: 'vaccines'},
     pages: {vaccines: {title: '예방접종·검진', view: pageView}},
     reset() { Object.assign(ui, {child: '', status: '', showLater: false}); },
     async click(button) {

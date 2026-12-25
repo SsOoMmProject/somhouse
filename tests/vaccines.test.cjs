@@ -143,3 +143,9 @@ test('home shows what is coming, and another family waits for the gate', async (
  b.eval("shared.family={home:false,name:'다른 가족'};render()");
  assert.doesNotMatch(b.get('#content').innerHTML, /다가오는 접종·검진/);
 });
+
+test('its page opens from home and from the record page', async () => {
+ const b = browser({features: {vaccines: 'home'}, modules: ['vaccines']});
+ await b.login();
+ for (const page of ['home', 'records']) { b.eval(`page='${page}';render()`); assert.match(b.get('#content').innerHTML, /data-page="vaccines">💉 예방접종·검진</, page); }
+});
