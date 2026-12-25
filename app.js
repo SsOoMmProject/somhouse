@@ -16,7 +16,7 @@ const shared=window.SomhouseShared?new window.SomhouseShared.Client():null;
 let mode=shared?.token?'shared':'login', sharedReady=false, busy=false, refreshing=false, refreshTask=null, migratedRaw, legacyWarning='', needsRender=false;
 let ai={config:null,checking:false,pending:false,selected:''}, googleStatusHtml='', dashboardHtml='', missedPolls=0, googleFooter='';
 // Optional features (features.js); with none turned on, every call below is a no-op.
-const featureHost=typeof SomhouseFeatures!=='undefined'?SomhouseFeatures:{slot:()=>'',mark:()=>'',entries:()=>'',timeline:()=>[],queues:()=>false,page:()=>null,click:async()=>false,reset(){},start(){},stamp:()=>''};
+const featureHost=typeof SomhouseFeatures!=='undefined'?SomhouseFeatures:{slot:()=>'',mark:()=>'',entries:()=>'',timeline:()=>[],replaces:()=>false,queues:()=>false,page:()=>null,click:async()=>false,reset(){},start(){},stamp:()=>''};
 function message(text){$('#connection-status').textContent=text;}
 function accountMessage(text){
  const status=$('#account-status');
@@ -305,7 +305,7 @@ function nowCard(){
  const day=v=>v.slice(0,10)===now.slice(0,10)?v.slice(11):v.slice(5).replace('-','/').replace('T',' ');
  const alarm=shared?.googleStatus?.feeding_alarm,guess=Somhouse.nextFeeding(data.records),diaper=data.records.filter(x=>x.type==='diaper'&&past(x)).sort((a,b)=>b.date.localeCompare(a.date))[0];
  const feedHtml=(feed?`<strong>${esc(ago(feed.date,now))}</strong><span>${esc(day(feed.date))} · ${esc(feed.category)} ${esc(feed.amount)}</span>`:'<strong>기록 없음</strong><span>수유를 기록해 보세요</span>')
-  +(guess?`<span class="guess">다음 예상 ${esc(day(guess.at))} 무렵 · 평균 ${esc(Somhouse.duration(guess.gap))} 간격</span>`:'')
+  +(guess&&!featureHost.replaces('next-feeding')?`<span class="guess">다음 예상 ${esc(day(guess.at))} 무렵 · 평균 ${esc(Somhouse.duration(guess.gap))} 간격</span>`:'')
   +(alarm?.enabled&&alarm.next?`<span class="guess">⏰ 밥 알람 ${esc(day(alarm.next))} (평소 ${esc(alarm.usual)})</span>`:'');
  const diaperHtml=(diaper?`<strong>${esc(ago(diaper.date,now))}</strong><span>${esc(day(diaper.date))} · ${esc(diaperIcons[diaper.category]||'')} ${esc(diaper.category)}</span>`:'<strong>기록 없음</strong><span>갈 때 바로 눌러 주세요</span>')+stockLine();
  let sleepHtml='<strong>기록 없음</strong><span>수면을 기록해 보세요</span>';
