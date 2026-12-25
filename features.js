@@ -92,6 +92,8 @@
   // Buttons that open the features' own record pages, and their records for the family's day-by-day list.
   const entries = () => (typeof shared !== 'undefined' && shared?.readOnly ? '' : active().map(m => (m.entry ? `<button type="button" class="secondary" data-page="${esc(m.entry.page)}">${esc(m.entry.label)}</button>` : '')).join(''));
   const timeline = () => active().flatMap(m => guarded(m, () => m.timeline?.() || [], []));
+  // True when a feature shows this itself, so the same thing does not appear twice with two different numbers.
+  const replaces = what => active().some(m => guarded(m, () => m.replaces?.(what) === true, false));
   // True when a feature keeps unsent saves and lays them over every read, so a save need not wait for a read to finish.
   const queues = () => active().some(m => m.queues === true);
   function page(name) {
@@ -207,7 +209,7 @@
     return true;
   }
 
-  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, queues, page, click, reset, style,
+  const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, replaces, queues, page, click, reset, style,
     items, stamp, save, remove, CAREGIVERS, me, setMe, signature, profiles, profileCard, ageOn, dayAtMonths, validDay};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SomhouseFeatures = api;
