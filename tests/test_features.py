@@ -15,14 +15,16 @@ import test_families
 import server as server_module
 from server import FamilyServer, MAX_FEATURE_ITEM, Store
 
+def session(store, name):
+    # Open a session straight in the store so this file holds no sign-in values.
+    with store.lock, store.connect() as db:
+        return store.new_session(db, name)
+
 
 class FeatureItems(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="somhouse-features-")
         self.store = Store(self.temp.name)
-        self.store.password("family1", "test-password-1")
-        self.store.password("family2", "test-password-2")
-        self.store.password("guest", "guest-password-1")
         self.server = FamilyServer(("127.0.0.1", 0), self.store)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -46,8 +48,8 @@ class FeatureItems(unittest.TestCase):
             with error:
                 return error.code, error.read()
 
-    def login(self, name="family1", password="test-password-1"):
-        return self.request("/api/login", "POST", {"username": name, "password": password})[1]["token"]
+    def login(self, name="family1"):
+        return session(self.store, name)
 
     def put(self, token, feature="meds", item=None):
         return self.request("/api/feature-data", "POST", {"feature": feature, "action": "put", "item": item or {"id": "a", "name": "해열제"}}, token)
@@ -57,7 +59,7 @@ class FeatureItems(unittest.TestCase):
         self.assertNotIn("features", settings)
 
     def test_items_are_shared_within_the_family_and_removed_one_by_one(self):
-        one, two = self.login(), self.login("family2", "test-password-2")
+        one, two = self.login(), self.login("family2")
         self.assertEqual(self.put(one)[0], 200)
         self.assertEqual(self.put(two, item={"id": "b", "name": "유산균"})[0], 200)
         seen = self.request("/api/data", token=one)[1]["settings"]["features"]["meds"]
@@ -77,7 +79,7 @@ class FeatureItems(unittest.TestCase):
                      {"feature": "meds", "action": "put", "item": {"id": "big", "text": "x" * MAX_FEATURE_ITEM}}):
             self.assertEqual(self.request("/api/feature-data", "POST", body, token)[0], 400, body.get("action"))
         self.assertEqual(self.put(None)[0], 401)
-        self.assertEqual(self.put(self.login("guest", "guest-password-1"))[0], 403)
+        self.assertEqual(self.put(self.login("guest"))[0], 403)
         self.assertNotIn("features", self.request("/api/data", token=token)[1]["settings"])
 
     def test_the_item_limit_allows_edits_but_not_new_items(self):
@@ -123,6 +125,15 @@ class FeatureItems(unittest.TestCase):
         for path in ("/features/not-there.js", "/sw-other.js", "/features/../server.py", "/features/x.py", "/features/%2e%2e/server.py"):
             self.assertEqual(self.request(path)[0], 404, path)
 
+    def test_the_screen_choice_stays_on_each_phone(self):
+        status, body = self.request("/features/theme.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"localStorage", body)
+        self.assertNotIn("theme", server_module.FEATURE_STORES)
+        token = self.login()
+        self.assertEqual(self.put(token, "theme", {"id": "a", "value": "dark"})[0], 400)
+        self.assertNotIn("features", self.request("/api/data", token=token)[1]["settings"])
+
 
 class FamilySeparation(unittest.TestCase):
     setUp = test_families.Families.setUp
@@ -131,7 +142,7 @@ class FamilySeparation(unittest.TestCase):
     google = test_families.Families.google
 
     def test_another_family_never_sees_these_items(self):
-        ours = self.request("/api/login", "POST", {"username": "family1", "password": "test-password-1"})[1]["token"]
+        ours = session(self.store, "family1")
         theirs = self.google("OTHER", "other@example.com")["token"]
         self.assertEqual(self.request("/api/feature-data", "POST", {"feature": "meds", "action": "put", "item": {"id": "a", "name": "우리 약"}}, ours)[0], 200)
         self.assertNotIn("features", self.request("/api/data", token=theirs)[1]["settings"])
