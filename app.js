@@ -6,7 +6,7 @@ function valid(d){
   const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
   const fields=(x,required)=>object(x)&&Object.values(x).every(v=>typeof v==='string')&&required.every(k=>typeof x[k]==='string'&&x[k].length>0);
   if(!object(d)||!['records','schedule','shopping'].every(k=>Array.isArray(d[k])))return false;
-  const need={feeding:['category','amount'],sleep:['category'],diaper:['category'],hospital:['hospital','reason']};
+  const need={feeding:['category','amount'],sleep:['category'],diaper:['category'],hospital:['hospital','reason'],diary:['text']};
   return d.records.every(x=>Object.hasOwn(need,x?.type)&&fields(x,['id','type','date',...need[x.type]]))
     &&d.schedule.every(x=>fields(x,['id','date','title']))
     &&d.shopping.every(x=>fields(x,['id','title','quantity'])&&(x.done===undefined||['yes','no'].includes(x.done)));
@@ -164,7 +164,7 @@ async function sharedChange(operation,wait=true){
  }finally{busy=false;connectionView();}
 }
 async function changeItem(k,x,remove=false){return sharedChange(()=>remove?shared.remove(k,x.id):shared.put(k,x),!featureHost.queues());}
-const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
+const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],diary:[['date','날짜','date',1],['title','제목 (선택)','text',0],['text','오늘 있었던 일','textarea',1]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
 const choices={category:['모유','분유','혼합','기타'],'sleep.category':['낮잠','밤잠'],'diaper.category':['소변','대변','둘 다']};
 const diaperIcons={소변:'💧',대변:'💩','둘 다':'💧💩'};
 // '누구 일정': family, parents and each registered child; '아기' only until a name is registered (or on old items).
@@ -175,7 +175,7 @@ const ADD_CHILD='__add_child__';
 function link(url){try{let u=new URL(url);return ['http:','https:'].includes(u.protocol)?`<a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">상품 링크 ↗</a>`:''}catch{return ''}}
 function sleepText(x){const m=Somhouse.sleepMinutes(x);return `${x.date.slice(11)}${x.end?`~${x.end.slice(x.end.slice(0,10)===x.date.slice(0,10)?11:5).replace('T',' ')}`:''}${m!==null?` (${Somhouse.duration(m)})`:' · 깬 시각 미입력'}`;}
 const icons={분유:'🍼',혼합:'🍼',모유:'🤱',기타:'🍼'};
-function desc(x,k){if(k==='records'&&x.type==='diaper')return `${diaperIcons[x.category]||'🧷'} 기저귀 · ${esc(x.category)}`;if(k==='records'&&x.type==='sleep')return `😴 수면 · ${esc(x.category)} · ${esc(sleepText(x))}`;if(k==='records')return x.type==='feeding'?`${icons[x.category]||'🍼'} ${esc(x.category)} · ${esc(x.amount)}`:`🏥 ${esc(x.hospital)} · ${esc(x.reason)}`;return (k==='schedule'&&x.who?`<span class="who who-${whoClass(x.who)}">${esc(x.who)}</span> `:'')+esc(x.title)+(k==='shopping'?` · ${esc(x.quantity)}`:'')}
+function desc(x,k){if(k==='records'&&x.type==='diary')return `📖 ${x.title?esc(x.title):'일기'}`;if(k==='records'&&x.type==='diaper')return `${diaperIcons[x.category]||'🧷'} 기저귀 · ${esc(x.category)}`;if(k==='records'&&x.type==='sleep')return `😴 수면 · ${esc(x.category)} · ${esc(sleepText(x))}`;if(k==='records')return x.type==='feeding'?`${icons[x.category]||'🍼'} ${esc(x.category)} · ${esc(x.amount)}`:`🏥 ${esc(x.hospital)} · ${esc(x.reason)}`;return (k==='schedule'&&x.who?`<span class="who who-${whoClass(x.who)}">${esc(x.who)}</span> `:'')+esc(x.title)+(k==='shopping'?` · ${esc(x.quantity)}`:'')}
 // The whole card opens the edit form (delete is inside it); only shopping keeps a one-tap done button.
 function dday(date){
  const today=Somhouse.localDateTime().slice(0,10),n=Math.round((new Date(date.slice(0,10)+'T12:00')-new Date(today+'T12:00'))/86400000);
@@ -188,7 +188,7 @@ function item(x,k,compact=false,timeOnly=false){
  // Only when the Calendar title would actually change; while waiting, a label instead of a second button.
  const gs=shared?.googleStatus,writeback=compact||k!=='records'?'':(gs?.writeback_pending||[]).includes(x.id)?'<span class="badge gcal done-toggle">📆 캘린더 반영 중</span>':(gs?.writeback_ready||[]).includes(x.id)?`<button class="secondary done-toggle" data-writeback="${esc(x.id)}">캘린더에도 반영</button>`:'';
  const toggle=k==='shopping'&&!compact?`<button class="${x.done==='yes'?'plain':'secondary'} done-toggle" data-action="toggle" data-key="${k}" data-id="${esc(x.id)}">${x.done==='yes'?'다시 사기':'✓ 샀어요'}</button>`:'';
- const body=`<strong>${desc(x,k)}</strong> ${badges}${k==='shopping'?shoppingStockBadge(x):''}<p>${esc(when)}${x.place?` · 📍 ${esc(x.place)}`:''}${x.memo?'<br>'+esc(x.memo):''}</p>${x.url?link(x.url):''}`;
+ const body=`<strong>${desc(x,k)}</strong> ${badges}${k==='shopping'?shoppingStockBadge(x):''}<p>${esc(when)}${x.place?` · 📍 ${esc(x.place)}`:''}${x.memo?'<br>'+esc(x.memo):''}</p>${k==='records'&&x.type==='diary'&&x.text?`<p class="diary-text">${esc(x.text).replace(/\n/g,'<br>')}</p>`:''}${x.url?link(x.url):''}`;
  return `<div class="item${compact?'':' tappable'}${k==='shopping'&&x.done==='yes'?' done':''}"${compact?'':` data-action="edit" data-key="${k}" data-id="${esc(x.id)}" role="button" tabindex="0" aria-label="눌러서 수정"`}>${toggle}${writeback}${body}</div>`;
 }
 // A mirrored Google Calendar event: read-only, opened in Google to edit.
@@ -463,7 +463,7 @@ function diaperStatsView(dates){
  const rows=[...days].reverse().map(x=>`<tr><th scope="row"><time datetime="${x.day}">${x.day.slice(5)}</time></th><td>${x.count?`${x.count}회`:'—'}</td><td>${x.count?x.pee:'—'}</td><td>${x.count?x.poo:'—'}</td></tr>`).join('');
  return `<h2 class="section-head">기저귀</h2><div class="summary-cards stats-cards">${cards.map(([label,value])=>`<div class="summary-card"><p>${label}</p><strong>${esc(value)}</strong></div>`).join('')}</div><p class="caption">평균은 기저귀 기록이 있는 날만 계산해요. ‘둘 다’는 소변과 대변에 모두 세요.</p><section class="card"><h2>최근 ${statsDays}일 기저귀</h2><table class="stats-table"><thead><tr><th scope="col">날짜</th><th scope="col">전체</th><th scope="col">소변</th><th scope="col">대변</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }
-function filterView(k){const f=filters[k];return `<form id="filter-form" class="filters" aria-label="목록 검색"><label>검색<input name="query" type="search" placeholder="메모, 병원, 품목 검색" value="${esc(f.query||'')}"></label>${k==='records'?`<label>기록 종류<select name="type"><option value="">전체</option><option value="feeding" ${f.type==='feeding'?'selected':''}>수유</option><option value="sleep" ${f.type==='sleep'?'selected':''}>수면</option><option value="diaper" ${f.type==='diaper'?'selected':''}>기저귀</option><option value="hospital" ${f.type==='hospital'?'selected':''}>병원</option></select></label>`:''}${k==='shopping'?`<label>구매 상태<select name="status"><option value="">전체</option><option value="pending" ${f.status==='pending'?'selected':''}>구매 예정</option><option value="done" ${f.status==='done'?'selected':''}>구매 완료</option></select></label>`:`<label>시작 날짜<input name="from" type="date" value="${esc(f.from||'')}"></label><label>마지막 날짜<input name="to" type="date" value="${esc(f.to||'')}"></label>`}<button type="submit" class="secondary">검색</button><button type="button" class="plain" data-reset="${k}">초기화</button></form>`}
+function filterView(k){const f=filters[k];return `<form id="filter-form" class="filters" aria-label="목록 검색"><label>검색<input name="query" type="search" placeholder="메모, 병원, 일기, 품목 검색" value="${esc(f.query||'')}"></label>${k==='records'?`<label>기록 종류<select name="type"><option value="">전체</option><option value="feeding" ${f.type==='feeding'?'selected':''}>수유</option><option value="sleep" ${f.type==='sleep'?'selected':''}>수면</option><option value="diaper" ${f.type==='diaper'?'selected':''}>기저귀</option><option value="hospital" ${f.type==='hospital'?'selected':''}>병원</option><option value="diary" ${f.type==='diary'?'selected':''}>일기</option></select></label>`:''}${k==='shopping'?`<label>구매 상태<select name="status"><option value="">전체</option><option value="pending" ${f.status==='pending'?'selected':''}>구매 예정</option><option value="done" ${f.status==='done'?'selected':''}>구매 완료</option></select></label>`:`<label>시작 날짜<input name="from" type="date" value="${esc(f.from||'')}"></label><label>마지막 날짜<input name="to" type="date" value="${esc(f.to||'')}"></label>`}<button type="submit" class="secondary">검색</button><button type="button" class="plain" data-reset="${k}">초기화</button></form>`}
 function shoppingOrder(items){
  // Soonest planned date first, undated after them; the newest first within each group.
  return [...items].sort((a,b)=>(a.date?0:1)-(b.date?0:1)||(a.date&&b.date?a.date.localeCompare(b.date):0)||b.id.localeCompare(a.id));
@@ -489,15 +489,30 @@ function recordGroups(items){
  const hidden=days.length-shown.length;
  return groups+(hidden?`<button class="secondary more" data-more-days="7">이전 기록 더 보기 (${hidden}일 남음)</button>`:'');
 }
+// The diary tab is the type filter set to 'diary', so search, dates and day groups work the same way.
+function recordTabs(diary){return `<div class="quick record-tabs" role="group" aria-label="기록 보기"><button type="button" class="${diary?'secondary':''}" data-record-tab="all" aria-pressed="${!diary}">전체 기록</button><button type="button" class="${diary?'':'secondary'}" data-record-tab="diary" aria-pressed="${diary}">📖 일기</button></div>`;}
+// Growth records belong to the optional growth feature; the diary only links there while that page exists.
+function growthPage(){return featureHost.page('growth')?'growth':'';}
+// What the diary form opened with, so leaving for growth only asks when something was really changed.
+let diaryStart=null;
+function diaryChanged(){
+ if(!diaryStart)return false;
+ const now=n=>String(document.querySelector(`#fields [name="${n}"]`)?.value||'').trim();
+ // An emptied date alone loses nothing worth asking about.
+ return now('title')!==diaryStart.title||now('text')!==diaryStart.text||Boolean(now('date'))&&now('date')!==diaryStart.date;
+}
+function diaryExtras(){return `<p class="caption">🔒 가족만 볼 수 있어요. 사진은 넣지 않아요.</p>${growthPage()?'<div class="actions"><button type="button" class="secondary" data-diary-growth="1">📏 키·몸무게도 적기</button></div>':''}`;}
 function listView(k){
  const featurePage=featureHost.page(k);if(featurePage)return featurePage.view();
  const names={records:'기록을 누르면 고치거나 지울 수 있어요.',schedule:'병원 예약과 가족 일정을 관리해요. 일정을 누르면 고치거나 지울 수 있어요.',shopping:'‘✓ 샀어요’로 바로 완료하고, 항목을 누르면 고치거나 지울 수 있어요. Google 음성 장보기는 관리자가 상품 규격과 가격 검색을 설정한 경우에만 가격 비교 링크를 남겨요.'};
  const items=Somhouse.filter(sorted(k),filters[k]),now=Somhouse.localDateTime();
  const head=k==='schedule'?`다가오는 ${items.filter(x=>x.date>=now).length} · 지난 ${items.filter(x=>x.date<now).length}`:k==='shopping'?`살 것 ${items.filter(x=>x.done!=='yes').length} · 산 것 ${items.filter(x=>x.done==='yes').length}`:`기록 ${items.length}개`;
   const kids=k==='schedule'?`<p class="caption kids">👶 아기: ${children().map(esc).join(', ')||'아직 등록하지 않았어요'} <button class="plain small" data-manage-children="1">${children().length?'아기 이름 관리':'＋ 아기 등록'}</button></p>`:'';
- const add=k==='records'?'<button data-add="feeding">수유 추가</button><button class="secondary" data-add="sleep">수면 추가</button><button class="secondary" data-add="diaper">기저귀 추가</button><button class="secondary" data-add="hospital">병원 추가</button>'+featureHost.entries():`<button data-add="${k}">추가하기</button>`;
+ const diary=k==='records'&&filters.records.type==='diary';
+ const add=diary?'<button data-add="diary">📖 일기 쓰기</button>':k==='records'?'<button data-add="feeding">수유 추가</button><button class="secondary" data-add="sleep">수면 추가</button><button class="secondary" data-add="diaper">기저귀 추가</button><button class="secondary" data-add="hospital">병원 추가</button><button class="secondary" data-add="diary">일기 쓰기</button>'+featureHost.entries():`<button data-add="${k}">추가하기</button>`;
  const body=k==='schedule'?scheduleItems(items):k==='shopping'?shoppingItems(items):items.length||(!Object.values(filters.records).some(Boolean)&&featureHost.timeline().length)?recordGroups(items):'';
- return `<h1>${pageTitles[k]}</h1><p>${names[k]}</p>${kids}${k==='shopping'?stockCard()+rebuyCard():aiHelpCard(k)}${k==='records'?checksCard():''}${featureHost.slot(k)}<div class="heading"><h2>${head}</h2><div class="quick">${add}</div></div>${filterView(k)}${body||`<div class="card empty">${data[k].length?'검색 조건에 맞는 기록이 없어요. 조건을 바꾸거나 초기화해보세요.':'아직 기록이 없어요. 추가 버튼으로 시작해보세요.'}</div>`}${k==='records'?voiceHelp():''}`;
+ const none=diary&&!filters.records.query&&!filters.records.from&&!filters.records.to?'아직 일기가 없어요. ‘📖 일기 쓰기’로 오늘 있었던 일을 남겨 보세요.':data[k].length?'검색 조건에 맞는 기록이 없어요. 조건을 바꾸거나 초기화해보세요.':'아직 기록이 없어요. 추가 버튼으로 시작해보세요.';
+ return `<h1>${pageTitles[k]}</h1><p>${names[k]}</p>${kids}${k==='records'?recordTabs(diary):''}${diary?'<p class="caption">🔒 가족만 볼 수 있어요. 가족 계정으로 로그인한 휴대폰에서만 보이고, Google로 보내지 않아요.</p>':''}${diary?'':k==='shopping'?stockCard()+rebuyCard():aiHelpCard(k)}${k==='records'&&!diary?checksCard():''}${diary?'':featureHost.slot(k)}<div class="heading"><h2>${diary?`일기 ${items.length}편`:head}</h2><div class="quick">${add}</div></div>${filterView(k)}${body||`<div class="card empty">${none}</div>`}${k==='records'&&!diary?voiceHelp():''}`;
 }
 function shoppingItems(items){
  if(!items.length)return '';
@@ -823,7 +838,9 @@ function amountField(category,amount){
  const unit=units[category];
  return `<div class="amount-row"><button type="button" class="secondary step" data-step="-1" aria-label="줄이기"${unit?'':' hidden'}>−${unit?unit[1]:''}</button><input name="amount" type="text" inputmode="${unit?'decimal':'text'}" value="${esc(amountParts(category,amount))}" required placeholder="${unit?'':'예: 120ml 또는 15분'}"><span class="unit">${unit?unit[0]:''}</span><button type="button" class="secondary step" data-step="1" aria-label="늘리기"${unit?'':' hidden'}>+${unit?unit[1]:''}</button></div>`;
 }
-function openForm(type,x,preset={},review=''){reviewKey=review;kind=type;editing=x||null;draftId=x?.id||newId();const values=x||{...preset,date:preset.date||(type==='shopping'?'':Somhouse.localDateTime()),...(type==='shopping'&&!preset.quantity?{quantity:'1'}:{}),...(type==='feeding'?{category:preset.category||'분유',amount:preset.amount||(review?'':lastAmount(preset.category||'분유'))}:{})};$('#delete-item').hidden=!x||Boolean(review);$('#formtitle').textContent=(review?'확인 필요 정정 · ':x?'수정 · ':'추가 · ')+({feeding:'수유 기록',sleep:'수면 기록',diaper:'기저귀',hospital:'병원 방문',schedule:'일정',shopping:'구매 목록'}[type]);$('#fields').innerHTML=schemas[type].map(([name,label,t,required])=>`<label class="field">${label}${required?' *':''}${t==='select'?`<select name="${name}" required>${(name==='who'?whoChoices(values.who):choices[type+'.'+name]||choices[name]).map(v=>`<option ${values[name]===v?'selected':''}>${esc(v)}</option>`).join('')}${name==='who'?`<option value="${ADD_CHILD}">＋ 아기 추가…</option>`:''}</select>`:t==='textarea'?`<textarea name="${name}">${esc(values[name]||'')}</textarea>`:type==='feeding'&&name==='amount'?amountField(values.category,values.amount):`<input name="${name}" type="${t}" value="${esc(values[name]||'')}" ${required?'required':''}${name==='amount'?' placeholder="예: 120ml 또는 15분"':''}>`}</label>`).join('');
+function openForm(type,x,preset={},review=''){reviewKey=review;kind=type;editing=x||null;draftId=x?.id||newId();const values=x||{...preset,date:preset.date||(type==='shopping'?'':type==='diary'?Somhouse.localDateTime().slice(0,10):Somhouse.localDateTime()),...(type==='shopping'&&!preset.quantity?{quantity:'1'}:{}),...(type==='feeding'?{category:preset.category||'분유',amount:preset.amount||(review?'':lastAmount(preset.category||'분유'))}:{})};$('#delete-item').hidden=!x||Boolean(review);$('#formtitle').textContent=(review?'확인 필요 정정 · ':x?'수정 · ':'추가 · ')+({feeding:'수유 기록',sleep:'수면 기록',diaper:'기저귀',hospital:'병원 방문',diary:'일기',schedule:'일정',shopping:'구매 목록'}[type]);$('#fields').innerHTML=schemas[type].map(([name,label,t,required])=>`<label class="field">${label}${required?' *':''}${t==='select'?`<select name="${name}" required>${(name==='who'?whoChoices(values.who):choices[type+'.'+name]||choices[name]).map(v=>`<option ${values[name]===v?'selected':''}>${esc(v)}</option>`).join('')}${name==='who'?`<option value="${ADD_CHILD}">＋ 아기 추가…</option>`:''}</select>`:t==='textarea'?`<textarea name="${name}">${esc(values[name]||'')}</textarea>`:type==='feeding'&&name==='amount'?amountField(values.category,values.amount):`<input name="${name}" type="${t}" value="${esc(values[name]||'')}" ${required?'required':''}${name==='amount'?' placeholder="예: 120ml 또는 15분"':''}>`}</label>`).join('');
+ diaryStart=type==='diary'?{title:String(values.title||'').trim(),text:String(values.text||'').trim(),date:String(values.date||'').trim()}:null;
+ if(type==='diary')$('#fields').innerHTML+=diaryExtras();
  if(type==='schedule'){
   const select=document.querySelector('#fields select[name="who"]');
   if(select){let last=select.value;select.onchange=async()=>{
@@ -850,7 +867,16 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button,[data-action]');if(!b)return;
  if(b.dataset.toast!==undefined){const action=toastActions[Number(b.dataset.toast)];hideToast();if(action)await action.run();return;}
  if(b.dataset.page){location.hash=b.dataset.page;if(page===b.dataset.page)render();}
- if(b.dataset.reset){filters[b.dataset.reset]={};render();}
+ // Resetting inside the diary tab clears search and dates but stays on the diary tab.
+ if(b.dataset.reset){filters[b.dataset.reset]=b.dataset.reset==='records'&&filters.records.type==='diary'?{type:'diary'}:{};render();}
+ if(['all','diary'].includes(b.dataset.recordTab)){filters.records=b.dataset.recordTab==='diary'?{type:'diary'}:{};render();return;}
+ if(b.dataset.diaryGrowth){
+  // Same guard as close/cancel: the dialog must not go away while a save or delete is running.
+  if(busy)return;
+  const target=growthPage();if(!target)return;
+  if(diaryChanged()&&!confirm('적던 일기는 저장되지 않아요. 키·몸무게 화면으로 갈까요?'))return;
+  $('#dialog').close();location.hash=target;if(page===target)render();return;
+ }
  if(busy||mode!=='shared'||!sharedReady)return;
  if(await aiHelpClick(b)||await insightsClick(b)||await featureHost.click(b))return;
  if(b.dataset.alarmOpen){alarmUi.open=!alarmUi.open;render();return;}
@@ -924,13 +950,13 @@ document.addEventListener('click',async e=>{
 $('#close').onclick=$('#cancel').onclick=()=>{if(!busy)$('#dialog').close();};
 $('#delete-item').onclick=async()=>{
  if(busy||!editing)return;
- const k=['feeding','hospital','sleep','diaper'].includes(kind)?'records':kind;
+ const k=['feeding','hospital','sleep','diaper','diary'].includes(kind)?'records':kind;
  if(confirm('이 항목을 삭제할까요?')&&await changeItem(k,editing,true)){$('#dialog').close();render();}
 };
 $('#dialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('#form').onsubmit=async e=>{
  e.preventDefault();if(busy)return;
- const k=['feeding','hospital','sleep','diaper'].includes(kind)?'records':kind;
+ const k=['feeding','hospital','sleep','diaper','diary'].includes(kind)?'records':kind;
  const x={...(editing||{}),...Object.fromEntries(new FormData(e.target)),id:editing?.id||draftId};
  if(k==='records'){x.type=kind;delete x.confirm;}if(k==='shopping'&&!x.done)x.done='no';
  for(const field of schemas[kind])x[field[0]]=String(x[field[0]]||'').trim();

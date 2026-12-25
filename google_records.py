@@ -637,6 +637,9 @@ class GoogleRecords:
         return True
 
     def queue(self, db, kind, item_id, item, action):
+        # Diaries stay with the logged-in family; this also keeps them out of backfill.
+        if kind == "records" and isinstance(item, dict) and item.get("type") == "diary":
+            return
         if item is not None:
             original = db.execute("""
                 SELECT voice_id FROM google_record_events

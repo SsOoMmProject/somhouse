@@ -73,6 +73,18 @@ class GoogleRegression(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(reopened.status(db)['services']['sheets']['failed'], 1)
 
+    def test_a_family_diary_is_never_queued_for_google_even_by_backfill(self):
+        diary = {"id": "d1", "type": "diary", "date": "2026-01-01", "title": "", "text": "솜이와 산책"}
+        with self.store.connect() as db:
+            db.execute("INSERT INTO items VALUES ('records','d1',?)", (encode(diary),))
+            self.bridge.queue(db, "records", "d1", diary, "save")
+            self.bridge.queue(db, "records", "d1", diary, "delete")
+        self.queue('f1')
+        with self.store.connect() as db:
+            self.bridge.backfill(db)
+        self.assertEqual({r[0] for r in self.rows('SELECT item_id FROM google_record_events')}, {'f1'})
+        self.assertFalse(self.rows("SELECT * FROM google_calendar_jobs WHERE item_id='d1'"))
+
     def test_tasks_fail_independently_and_newer_edit_supersedes_failed_old_edit(self):
         self.queue('bad', 'good')
         sent = []

@@ -76,10 +76,18 @@ def validate_item(kind, item):
     required = {"records": ["id", "type", "date"], "schedule": ["id", "date", "title"],
                 "shopping": ["id", "title", "quantity"]}[kind]
     if kind == "records":
-        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper"):
+        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper", "diary"):
             raise Problem(400, "지원하지 않는 기록 종류입니다.")
         required += {"feeding": ["category", "amount"], "sleep": ["category"], "diaper": ["category"],
-                     "hospital": ["hospital", "reason"]}[item["type"]]
+                     "hospital": ["hospital", "reason"], "diary": ["text"]}[item["type"]]
+        if item["type"] == "diary":
+            # The pattern alone lets days like 2026-02-31 through.
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", item.get("date", "")):
+                    raise ValueError
+                date.fromisoformat(item["date"])
+            except ValueError:
+                raise Problem(400, "일기 날짜를 확인해 주세요.") from None
         if item["type"] == "diaper" and item["category"] not in DIAPER_KINDS:
             raise Problem(400, "기저귀 종류는 소변·대변·둘 다 중에서 골라 주세요.")
         if item["type"] == "sleep" and (item["category"] not in SLEEP_KINDS
@@ -90,6 +98,11 @@ def validate_item(kind, item):
     if kind == "shopping" and item.get("done", "no") not in ("yes", "no"):
         raise Problem(400, "구매 상태가 올바르지 않습니다.")
     return item
+
+
+def stays_home(kind, item):
+    """A diary is for the logged-in family only, so it is never copied to Google or Keep."""
+    return kind == "records" and isinstance(item, dict) and item.get("type") == "diary"
 
 
 def validate_data(data):
@@ -877,6 +890,8 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "records":
             relearn(db, item)
             woke = end_sleep_on_feeding(db, item)
+        if stays_home(kind, item):
+            return woke
         if google is not None:
             google.queue(db, kind, item["id"], item, "save")
             if woke:
@@ -1289,12 +1304,14 @@ class Handler(BaseHTTPRequestHandler):
                         self.save_item(db, store, google, keep, kind, item)
                     else:
                         item = None
-                        if google is not None:
+                        if google is not None or keep is not None:
                             row = db.execute("SELECT body FROM items WHERE kind=? AND id=?", (kind, item_id)).fetchone()
                             item = json.loads(row[0]) if row else None
                         store.snapshot(db)
                         db.execute("DELETE FROM items WHERE kind=? AND id=?", (kind, item_id))
-                        if google is not None:
+                        if stays_home(kind, item):
+                            pass
+                        elif google is not None:
                             google.queue(db, kind, item_id, item, "delete")
                         elif keep is not None:
                             queue_keep(db, keep.email, kind, item_id, None)
