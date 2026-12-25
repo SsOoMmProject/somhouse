@@ -15,16 +15,15 @@ import test_families
 import server as server_module
 from server import FamilyServer, MAX_FEATURE_ITEM, Store
 
-def session(store, name):
-    # Open a session straight in the store so this file holds no sign-in values.
-    with store.lock, store.connect() as db:
-        return store.new_session(db, name)
+PASSWORDS = {"family1": "test-password-1", "family2": "test-password-2", "guest": "guest-password-1"}
 
 
 class FeatureItems(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="somhouse-features-")
         self.store = Store(self.temp.name)
+        for name, password in PASSWORDS.items():
+            self.store.password(name, password)
         self.server = FamilyServer(("127.0.0.1", 0), self.store)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -49,7 +48,7 @@ class FeatureItems(unittest.TestCase):
                 return error.code, error.read()
 
     def login(self, name="family1"):
-        return session(self.store, name)
+        return self.request("/api/login", "POST", {"username": name, "password": PASSWORDS[name]})[1]["token"]
 
     def put(self, token, feature="meds", item=None):
         return self.request("/api/feature-data", "POST", {"feature": feature, "action": "put", "item": item or {"id": "a", "name": "해열제"}}, token)
@@ -142,7 +141,7 @@ class FamilySeparation(unittest.TestCase):
     google = test_families.Families.google
 
     def test_another_family_never_sees_these_items(self):
-        ours = session(self.store, "family1")
+        ours = self.request("/api/login", "POST", {"username": "family1", "password": "test-password-1"})[1]["token"]
         theirs = self.google("OTHER", "other@example.com")["token"]
         self.assertEqual(self.request("/api/feature-data", "POST", {"feature": "meds", "action": "put", "item": {"id": "a", "name": "우리 약"}}, ours)[0], 200)
         self.assertNotIn("features", self.request("/api/data", token=theirs)[1]["settings"])
