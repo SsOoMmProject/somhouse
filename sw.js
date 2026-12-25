@@ -3,7 +3,7 @@
    through here. */
 'use strict';
 const CACHE = 'somhouse-shell-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'config.js', 'service.js', 'shared.js', 'ai-direct.js', 'ai-help.js',
+const SHELL = ['index.html', 'style.css', 'config.js', 'service.js', 'shared.js', 'ai-direct.js', 'ai-help.js',
   'insights.js', 'features.js', 'app.js', 'features/offline.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 const WAIT_MS = 4000;
 
@@ -27,16 +27,22 @@ function isShell(request) {
   if (name.startsWith('api/') || name.startsWith('auth/')) return false;
   return name === '' || /^(?:features\/)?[a-z0-9-]+\.(?:html|js|css|png|webmanifest)$/.test(name);
 }
+// One saved copy per file, whatever its ?v= tag: a new deployment replaces the old copy, so an offline start never
+// mixes files of two versions. "./" and "index.html" are the same page.
+function keyOf(request) {
+  const url = new URL(request.url), home = new URL('./', self.location.href);
+  return url.pathname === home.pathname ? new URL('index.html', home).href : url.origin + url.pathname;
+}
 async function saved(request) {
-  return await caches.match(request, {ignoreSearch: true})
-    || (request.mode === 'navigate' ? await caches.match('index.html', {ignoreSearch: true}) : undefined);
+  return await caches.match(keyOf(request))
+    || (request.mode === 'navigate' ? await caches.match(new URL('index.html', self.location.href).href) : undefined);
 }
 async function answer(event) {
   const request = event.request;
   const network = fetch(request).then(response => {
     if (response.ok && response.type === 'basic') {
       const copy = response.clone();
-      event.waitUntil(caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {}));
+      event.waitUntil(caches.open(CACHE).then(cache => cache.put(keyOf(request), copy)).catch(() => {}));
     }
     return response;
   });

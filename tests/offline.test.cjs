@@ -53,7 +53,7 @@ test('changes keep their order, and a later edit or delete of the same record re
  await b.eval("changeItem('records',{id:'b'},true)");
  assert.deepEqual(ids(b), ['a']);
  assert.equal(JSON.parse(b.eval("JSON.stringify(data.records[0].amount)")), '150ml');
- assert.equal(count(b), 2);
+ assert.equal(count(b), 1, 'b was made and removed here without being sent, so there is nothing to tell the server');
  up(b);
  await b.eval('refreshShared(true)');
  assert.deepEqual(b.server.data.records.map(x => [x.id, x.amount]), [['a', '150ml']]);
@@ -169,4 +169,136 @@ test('the guest never queues anything', async () => {
  await b.login('guest'); down(b);
  assert.equal(await change(b, feed('a')), false);
  assert.equal(b.local.has(QUEUE), false);
+});
+
+const show = (b, page = 'home') => { b.eval(`recordDays=100000;page='${page}';render()`); return b.get('#content').innerHTML; };
+const withRecord = record => ({...family(), data: {records: [record], schedule: [], shopping: []}});
+const tap = (b, dataset) => b.eval(`SomhouseFeatures.click({dataset:${JSON.stringify(dataset)}})`);
+
+test('a record still on this device says so beside itself, and stops once it is sent', async () => {
+ const b = open({server: withRecord(feed('old', '2026-11-20T06:00'))});
+ await b.login(); down(b);
+ await change(b, feed('a'));
+ const html = show(b, 'records');
+ assert.equal(html.match(/전송 대기/g).length, 1);
+ assert.match(html, /120ml<\/strong> <span class="badge warn">📴 전송 대기[\s\S]*09:00/);
+ up(b); await b.eval('refreshShared(true)');
+ assert.doesNotMatch(show(b, 'records'), /전송 대기/);
+});
+
+test('a change made offline never overwrites what another phone changed meanwhile', async () => {
+ const b = open({server: withRecord(feed('a', '2026-11-20T09:00', '120ml'))});
+ await b.login(); down(b);
+ await change(b, feed('a', '2026-11-20T09:00', '150ml'));
+ b.server.data.records[0].amount = '90ml';  // the other phone, while this one was offline
+ up(b); await b.eval('refreshShared(true)');
+ assert.equal(b.server.data.records[0].amount, '90ml', 'nothing is overwritten');
+ assert.equal(b.eval('data.records[0].amount'), '90ml');
+ const html = show(b);
+ assert.match(html, /다른 휴대폰에서도 바뀐 기록이에요[\s\S]*이 휴대폰: [\s\S]*150ml[\s\S]*지금 기록: [\s\S]*90ml/);
+ assert.match(show(b, 'records'), /확인 필요/);
+ await tap(b, {offlineMine: 'records/a'});
+ assert.equal(b.server.data.records[0].amount, '150ml', 'a person chose this version');
+ assert.doesNotMatch(show(b), /다른 휴대폰에서도/);
+ assert.equal(Object.keys(queued(b)).length, 0);
+});
+
+test('keeping the other version drops only this change', async () => {
+ const b = open({server: withRecord(feed('a'))});
+ await b.login(); down(b);
+ await b.eval("changeItem('records',{id:'a'},true)");
+ assert.deepEqual(ids(b), []);
+ b.server.data.records[0].amount = '90ml';
+ up(b); await b.eval('refreshShared(true)');
+ assert.deepEqual(ids(b), ['a'], 'a delete does not remove a record someone else just corrected');
+ assert.match(show(b), /이 휴대폰: 삭제/);
+ await tap(b, {offlineTheirs: 'records/a'});
+ assert.equal(b.server.data.records[0].amount, '90ml');
+ assert.equal(Object.keys(queued(b)).length, 0);
+});
+
+test('an edit of a record another phone deleted asks instead of bringing it back', async () => {
+ const b = open({server: withRecord(feed('a'))});
+ await b.login(); down(b);
+ await change(b, feed('a', '2026-11-20T09:00', '150ml'));
+ b.server.data.records = [];
+ up(b); await b.eval('refreshShared(true)');
+ assert.deepEqual(b.server.data.records, []);
+ assert.match(show(b), /지금 기록: 삭제됨/);
+ await tap(b, {offlineMine: 'records/a'});
+ assert.equal(b.server.data.records[0].amount, '150ml');
+});
+
+test('a save whose reply was lost is not mistaken for a change by someone else', async () => {
+ const b = open({server: withRecord(feed('a'))});
+ await b.login();
+ const original = b.context.fetch;
+ // The server stores it, but the reply never arrives.
+ b.context.fetch = async (url, options) => { const reply = await original(url, options); if (options.method === 'PUT') throw Error('reply lost'); return reply; };
+ await change(b, feed('a', '2026-11-20T09:00', '150ml'));
+ assert.equal(b.server.data.records[0].amount, '150ml');
+ assert.equal(count(b), 1);
+ await change(b, feed('a', '2026-11-20T09:00', '160ml'));  // corrected again before it is known to have arrived
+ b.context.fetch = original;
+ await b.eval('refreshShared(true)');
+ assert.equal(b.server.data.records[0].amount, '160ml');
+ assert.equal(Object.keys(queued(b)).length, 0);
+ assert.doesNotMatch(show(b), /다른 휴대폰에서도/);
+});
+
+test("this device's own feeding ending a sleep is not mistaken for a change by someone else", async () => {
+ const sleep = {id: 's', type: 'sleep', date: '2026-11-20T07:00', end: '', category: '낮잠', memo: ''};
+ const b = open({server: withRecord(sleep)});
+ await b.login(); down(b);
+ await change(b, feed('a', '2026-11-20T08:30'));
+ await change(b, {...sleep, end: '2026-11-20T08:20'});
+ // As sleep_wake.py does: a feeding ends the open sleep.
+ const original = b.context.fetch; b.server.failure = null;
+ b.context.fetch = async (url, options) => {
+  const reply = await original(url, options);
+  if (options.method === 'PUT' && url.endsWith('/a')) { b.server.data.records.find(x => x.id === 's').end = '2026-11-20T08:30'; return {ok: true, status: 200, json: async () => ({data: clone(b.server.data)})}; }
+  return reply;
+ };
+ await b.eval('refreshShared(true)');
+ assert.equal(b.server.data.records.find(x => x.id === 's').end, '2026-11-20T08:20');
+ assert.equal(Object.keys(queued(b)).length, 0);
+});
+
+test('a save does not hang on a read that is stuck, and stays on screen when that read ends', async () => {
+ const b = open();
+ await b.login();
+ let finish; b.context.held = new Promise(resolve => { finish = resolve; });
+ b.eval('refreshTask=held');
+ const started = Date.now();
+ assert.equal(await change(b, feed('a')), true);
+ assert.ok(Date.now() - started < 2500, 'about a second, not the length of the stuck read');
+ assert.deepEqual(ids(b), ['a']);
+ assert.equal(count(b), 1);
+ finish(); b.eval('refreshTask=null');
+ await b.eval('refreshShared(true)');
+ assert.deepEqual(b.server.data.records.map(x => x.id), ['a']);
+ assert.equal(count(b), 0);
+});
+
+test('the saved app keeps one copy per file, so an offline start never mixes two versions', async () => {
+ const vm = require('node:vm'), fs = require('node:fs'), store = new Map(), handlers = {}, base = 'https://example.test/app/';
+ const cache = {add: async r => { store.set(new URL(r.url || r, base).href, `install ${r.url || r}`); }, put: async (key, response) => { store.set(String(key), response.body); }};
+ class Request { constructor(path) { this.url = new URL(path, base).href; this.method = 'GET'; } }
+ let online = true, version = 1;
+ const context = {URL, Request, Response: {error: () => 'error'}, setTimeout, clearTimeout, Promise, console,
+  caches: {open: async () => cache, match: async key => store.get(String(key)), keys: async () => []},
+  fetch: async r => { if (!online) throw Error('offline'); const body = `v${version} ${new URL(r.url).pathname.split('/').pop() || 'page'}`; return {ok: true, type: 'basic', body, clone() { return {body}; }}; }};
+ context.self = {location: {href: base + 'sw.js'}, skipWaiting() {}, clients: {claim() {}}, addEventListener: (name, fn) => { handlers[name] = fn; }};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../sw.js'), 'utf8'), context);
+ const ask = async (path, mode = 'no-cors') => { const waits = []; let answer; handlers.fetch({request: {url: new URL(path, base).href, method: 'GET', mode}, respondWith: x => { answer = x; }, waitUntil: x => waits.push(x)}); const got = await answer; await Promise.all(waits); return got?.body ?? got; };
+ const installs = []; handlers.install({waitUntil: x => installs.push(x)}); await Promise.all(installs);
+ assert.equal(await ask('./', 'navigate'), 'v1 page');
+ await ask('app.js?v=one');
+ version = 2;
+ await ask('./', 'navigate'); await ask('app.js?v=two');
+ online = false;
+ assert.equal(await ask('./', 'navigate'), 'v2 page');
+ assert.equal(await ask('app.js?v=two'), 'v2 app.js');
+ assert.equal([...store.keys()].filter(x => x.includes('app.js')).length, 1);
+ assert.equal([...store.keys()].some(x => x.includes('?')), false);
 });
