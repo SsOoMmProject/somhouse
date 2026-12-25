@@ -246,7 +246,7 @@ function voiceHelp(){
 }
 function repeatButtons(){
  const recent=Somhouse.recentFeedings(data.records);
- if(!recent.length)return '';
+ if(!recent.length||featureHost.replaces('repeat-feedings'))return '';
  return `<section class="repeat" aria-labelledby="repeat-title"><h2 id="repeat-title">최근 수유 다시 기록 <span class="caption">누르면 지금 시각으로 바로 저장돼요</span></h2><div class="quick">${recent.map(x=>`<button class="secondary" data-repeat-category="${esc(x.category)}" data-repeat-amount="${esc(x.amount)}">${esc(x.category)} ${esc(x.amount)}</button>`).join('')}</div></section>`;
 }
 // "3시간 5분 전" from two local "YYYY-MM-DDTHH:MM" stamps.
