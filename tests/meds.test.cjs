@@ -117,9 +117,27 @@ test('other families do not get it until the gate is recorded', async () => {
  const b = browser({features: {meds: 'all'}, modules: ['meds']});
  await b.login();
  b.eval("shared.family={home:false,name:'다른 가족'};page='records';render()");
- assert.doesNotMatch(b.get('#content').innerHTML, /투약·체온 기록/);
+ assert.doesNotMatch(b.get('#content').innerHTML, /data-page="meds">💊 투약·체온</);
  const open = browser({features: {meds: 'all'}, gates: {privacy: '2027-01-10 동의 화면 적용'}, modules: ['meds']});
  await open.login();
  open.eval("shared.family={home:false,name:'다른 가족'};page='records';render()");
- assert.match(open.get('#content').innerHTML, /투약·체온 기록/);
+ assert.match(open.get('#content').innerHTML, /data-page="meds">💊 투약·체온</);
+});
+
+test('home shows the clock time of the last dose and who gave it, and the dose joins the daily list', async () => {
+ const at = hoursAgo(2), b = await page({features: {meds: [med(at, {by: '아빠'}), med(hoursAgo(9), {id: 'older'})]}});
+ b.context.location.hash = '#home'; b.eval('route()');
+ const html = b.get('#content').innerHTML;
+ assert.match(html, new RegExp(`마지막 <b>[^<]*${at.slice(11)}</b> · 2시간 전 · 아빠`));
+ assert.equal(html.match(/💊 해열제/g).length, 1, 'only the latest dose of a medicine');
+ b.context.location.hash = '#records'; b.eval('recordDays=100000;route()');
+ assert.equal(b.get('#content').innerHTML.match(/💊 해열제 · 3ml/g).length, 2);
+});
+
+test('a dose is signed with the name of the person holding the phone', async () => {
+ const b = await page();
+ b.eval("SomhouseFeatures.setMe('엄마')");
+ fields(b, {'med-name': '유산균', 'med-dose': '', 'med-every': '', 'med-at': now()});
+ await b.eval("SomhouseFeatures.click({dataset:{medSave:'1'}})");
+ assert.equal(b.server.settings.features.meds[0].by, '엄마');
 });

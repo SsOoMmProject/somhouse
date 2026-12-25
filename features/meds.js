@@ -56,7 +56,7 @@
   function statusLine(x, now) {
     const who = x.entry.by ? ` · ${esc(shortName(x.entry.by))}` : '', dose = x.entry.dose ? ` ${esc(x.entry.dose)}` : '';
     const next = x.next ? (x.wait ? `<span class="badge warn">적어 둔 간격 ${esc(dayNear(x.next, now))}까지</span>` : '<span class="badge">적어 둔 간격 지남</span>') : '';
-    return `<li><strong>💊 ${esc(x.entry.name)}</strong>${dose} · ${esc(ago(x.agoMinutes))}${who} ${next}</li>`;
+    return `<li><strong>💊 ${esc(x.entry.name)}</strong>${dose}<br>마지막 <b>${esc(dayNear(x.entry.at, now))}</b> · ${esc(ago(x.agoMinutes))}${who} ${next}</li>`;
   }
   function homeCard() {
     if (shared?.readOnly) return '';
@@ -64,9 +64,9 @@
     const temp = entries().filter(x => x.kind === 'temp' && minute(x.at) <= minute(now)).sort((a, b) => minute(b.at) - minute(a.at))[0];
     const recentTemp = temp && minute(now) - minute(temp.at) <= HOME_HOURS * 60;
     if (!recent.length && !recentTemp) return '';
-    return `<section class="card meds-card" aria-label="투약"><h2>💊 투약 · 체온</h2><ul>${recent.map(x => statusLine(x, now)).join('')}${recentTemp ? `<li>🌡️ ${esc(temp.value)}℃ · ${esc(ago(minute(now) - minute(temp.at)))}</li>` : ''}</ul><div class="actions"><button type="button" class="secondary small" data-page="meds">기록하기·전체 보기</button></div></section>`;
+    return `<section class="card meds-card" aria-label="투약"><h2>💊 투약 · 체온</h2><ul>${recent.map(x => statusLine(x, now)).join('')}${recentTemp ? `<li><strong>🌡️ ${esc(temp.value)}℃</strong> · ${esc(dayNear(temp.at, now))} · ${esc(ago(minute(now) - minute(temp.at)))}</li>` : ''}</ul><div class="actions"><button type="button" class="secondary small" data-page="meds">기록하기·전체 보기</button></div></section>`;
   }
-  const entryButton = () => (shared?.readOnly ? '' : '<div class="quick"><button type="button" class="secondary" data-page="meds">💊 투약·체온 기록</button></div>');
+  const timeline = () => entries().map(x => ({date: x.at, page: 'meds', text: x.kind === 'temp' ? `🌡️ 체온 · ${x.value}℃` : `💊 ${x.name}${x.dose ? ` · ${x.dose}` : ''}`}));
   function form(now) {
     const names = [...new Map(entries().filter(x => x.kind === 'med').map(x => [String(x.name).replace(/\s+/g, '').toLowerCase(), x.name])).values()];
     const last = name => meds(entries()).filter(x => sameName(x.name, name)).sort((a, b) => minute(b.at) - minute(a.at))[0];
@@ -89,7 +89,7 @@
     if (ui.tab === 'temp') {
       const value = String(document.querySelector('#med-value')?.value || '').trim(), problem = checkTemp({value, at}, now);
       if (problem) { ui.status = problem; render(); return; }
-      if (await H.save('meds', {id: newId(), kind: 'temp', at, value: String(Number(value)), by: shared.username})) { ui.status = `체온 ${Number(value)}℃를 기록했어요.`; render(); }
+      if (await H.save('meds', {id: newId(), kind: 'temp', at, value: String(Number(value)), by: H.signature()})) { ui.status = `체온 ${Number(value)}℃를 기록했어요.`; render(); }
       return;
     }
     const name = String(document.querySelector('#med-name')?.value || '').trim(), dose = String(document.querySelector('#med-dose')?.value || '').trim(), every = String(document.querySelector('#med-every')?.value || '').trim();
@@ -97,12 +97,15 @@
     if (problem) { ui.status = problem; render(); return; }
     const soon = tooSoon(entries(), name, at);
     if (soon && !confirm(`⚠️ ${soon.last.name}을(를) ${Somhouse.duration(soon.agoMinutes)} 전에 이미 기록했어요${soon.last.by ? ` (${shortName(soon.last.by)})` : ''}.\n적어 둔 간격은 ${soon.last.every}시간이고, ${soon.next.replace('T', ' ')} 이후예요.\n그래도 기록할까요?`)) { ui.status = '기록하지 않았어요.'; render(); return; }
-    if (await H.save('meds', {id: newId(), kind: 'med', at, name, dose, ...(every ? {every: String(Number(every))} : {}), by: shared.username})) { ui.status = `${name}을(를) 기록했어요. 가족 휴대폰에도 보여요.`; render(); }
+    if (await H.save('meds', {id: newId(), kind: 'med', at, name, dose, ...(every ? {every: String(Number(every))} : {}), by: H.signature()})) { ui.status = `${name}을(를) 기록했어요. 가족 휴대폰에도 보여요.`; render(); }
   }
   H.register({
     id: 'meds',
-    init() { H.style('meds', '.meds-card ul{list-style:none;margin:0 0 6px;padding:0}.meds-card li{padding:6px 0}.meds-card h2{margin:0 0 4px}'); },
-    slots: {home: homeCard, records: entryButton},
+    init() { H.style('meds', '.meds-card ul{list-style:none;margin:0 0 6px;padding:0}.meds-card li{padding:6px 0}.meds-card h2{margin:0 0 4px}.meds-card{min-height:0;margin-bottom:14px}'); },
+    // Shown right under the baby's state, but only while there is a dose or a temperature from the last three days.
+    slots: {brief: homeCard},
+    entry: {label: '💊 투약·체온', page: 'meds'},
+    timeline,
     pages: {meds: {title: '투약·체온', view: pageView}},
     reset() { Object.assign(ui, {tab: 'med', status: ''}); },
     async click(button) {
