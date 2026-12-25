@@ -49,7 +49,7 @@ STATIC = {"index.html", "app.js", "ai-direct.js", "ai-help.js", "insights.js", "
 # Optional feature files; they may or may not exist in this checkout (see features.js).
 OPTIONAL_STATIC = re.compile(r"(?:features/[a-z0-9-]{1,40}\.js|sw\.js)")
 # Family-shared items of optional features, one row each so two phones cannot overwrite each other.
-FEATURE_STORES = ("profile", "privacy", "meds", "growth", "vaccines")
+FEATURE_STORES = ("profile", "privacy", "meds", "growth", "vaccines", "briefing", "quickshare", "pumping", "solids")
 MAX_FEATURE_ITEMS = 3000
 MAX_FEATURE_ITEM = 4096
 ITERATIONS = 600_000
