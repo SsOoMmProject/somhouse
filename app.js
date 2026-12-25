@@ -16,7 +16,7 @@ const shared=window.SomhouseShared?new window.SomhouseShared.Client():null;
 let mode=shared?.token?'shared':'login', sharedReady=false, busy=false, refreshing=false, refreshTask=null, migratedRaw, legacyWarning='', needsRender=false;
 let ai={config:null,checking:false,pending:false,selected:''}, googleStatusHtml='', dashboardHtml='', missedPolls=0, googleFooter='';
 // Optional features (features.js); with none turned on, every call below is a no-op.
-const featureHost=typeof SomhouseFeatures!=='undefined'?SomhouseFeatures:{slot:()=>'',mark:()=>'',page:()=>null,click:async()=>false,reset(){},start(){},stamp:()=>''};
+const featureHost=typeof SomhouseFeatures!=='undefined'?SomhouseFeatures:{slot:()=>'',mark:()=>'',entries:()=>'',timeline:()=>[],queues:()=>false,page:()=>null,click:async()=>false,reset(){},start(){},stamp:()=>''};
 function message(text){$('#connection-status').textContent=text;}
 function accountMessage(text){
  const status=$('#account-status');
@@ -142,14 +142,14 @@ function refreshShared(force=false){
  })();
  return refreshTask;
 }
-async function sharedChange(operation){
+async function sharedChange(operation,wait=true){
  if(busy||mode!=='shared'||!shared?.token)return false;
  if(shared.readOnly){alert(READ_ONLY);return false;}
  const token=shared.token;
  busy=true;connectionView();
  try{
   // An in-flight automatic read finishes before the write; it cannot overwrite the result.
-  if(refreshTask)await refreshTask;
+  if(wait&&refreshTask)await refreshTask;
   if(!sharedReady||!shared.token){message('로그인 후 기록을 불러오고 있어요. 잠시 후 다시 시도해 주세요.');return false;}
   const next=await operation();
   if(shared.token!==token)return false;
@@ -163,7 +163,7 @@ async function sharedChange(operation){
   return false;
  }finally{busy=false;connectionView();}
 }
-async function changeItem(k,x,remove=false){return sharedChange(()=>remove?shared.remove(k,x.id):shared.put(k,x));}
+async function changeItem(k,x,remove=false){return sharedChange(()=>remove?shared.remove(k,x.id):shared.put(k,x),!featureHost.queues());}
 const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
 const choices={category:['모유','분유','혼합','기타'],'sleep.category':['낮잠','밤잠'],'diaper.category':['소변','대변','둘 다']};
 const diaperIcons={소변:'💧',대변:'💩','둘 다':'💧💩'};
@@ -215,6 +215,8 @@ function reviewView(){
 
 const filters={records:{},schedule:{},shopping:{}};
 function route(){const name=location.hash.slice(1);page=Object.hasOwn(pageTitles,name)||featureHost.page(name)?name:'home';render()}
+// The optional features' record pages, folded so the everyday buttons stay in reach.
+function moreEntries(){const buttons=featureHost.entries();return buttons?`<details class="more-entries"><summary>＋ 다른 기록</summary><div class="quick">${buttons}</div></details>`:'';}
 function quickButtons(){return '<div class="quick"><button class="secondary" data-add="feeding">수유 기록</button><button class="secondary" data-add="sleep">수면</button><button class="secondary" data-add="hospital">병원 방문</button><button class="secondary" data-add="schedule">일정</button><button class="secondary" data-add="shopping">구매 물품</button></div>'}
 const feedingKinds=['분유','모유','혼합','기타'],sleepKinds=['낮잠','밤잠'];
 function unconfirmed(){return data.records.filter(x=>['feeding','sleep'].includes(x.type)&&x.confirm==='category').sort((a,b)=>b.date.localeCompare(a.date));}
@@ -321,7 +323,7 @@ function nowCard(){
 function homeView(){
   const now=Somhouse.localDateTime();
   const upcoming=[...data.schedule.filter(x=>x.date>=now).map(x=>({...x,source:'web'})),...googleEvents().filter(x=>(x.allDay?x.date>=now.slice(0,10):x.date>=now)).map(x=>({...x,source:'google'}))].sort((a,b)=>a.date.localeCompare(b.date));
-  return `<h1>우리 가족의 오늘</h1><p class="intro">${esc(now.slice(0,10))} · 작은 순간을 차곡차곡 남겨요.</p>${nowCard()}${featureHost.slot('alert')}${quickButtons()}${repeatButtons()}${checkBox()}${featureHost.slot('home')}
+  return `<h1>우리 가족의 오늘</h1><p class="intro">${esc(now.slice(0,10))} · 작은 순간을 차곡차곡 남겨요.</p>${nowCard()}${featureHost.slot('alert')}${featureHost.slot('brief')}${featureHost.slot('quick')}${quickButtons()}${moreEntries()}${repeatButtons()}${checkBox()}${featureHost.slot('home')}
     <div class="grid">${[['다가오는 일정',upcoming.slice(0,3),'schedule','예정된 일정이 없어요.'],['구매 예정',shoppingOrder(data.shopping.filter(x=>x.done!=='yes')).slice(0,3),'shopping','필요한 물품을 추가해보세요.'],['최근 육아 기록',sorted('records').slice(0,3),'records','첫 수유나 병원 방문을 기록해보세요.']].map(([title,items,k,msg])=>`<section class="card"><h2>${title}</h2>${items.length?items.map(x=>x.source==='google'?googleItem(x):item(x,k,true)).join(''):`<p class="empty">${msg}</p>`}<button class="plain" data-page="${k}">전체 보기 →</button></section>`).join('')}</div>
     <h2 class="section-head">기간별 요약</h2>${summaryCards()}<p class="caption">용량은 ‘80ml’처럼 단위가 있는 기록만, 직수는 ‘15분’처럼 분으로 적은 기록만 합산해요. 주 단위는 하루 평균도 함께 보여요.</p>${googleFooter}`;
 }
@@ -472,12 +474,17 @@ function dayLabel(day){const [y,m,d]=day.split('-').map(Number);return `${m}월 
 // Records grouped by day with a per-day total; by default only the last few days.
 function recordGroups(items){
  const filtered=Object.values(filters.records).some(Boolean),today=Somhouse.localDateTime().slice(0,10);
- const days=[...new Set(items.map(x=>(x.date||'').slice(0,10)))].sort().reverse();
+ // Records kept by optional features join the day they belong to; a search looks through the main records only.
+ const extra=filtered?[]:featureHost.timeline();
+ const days=[...new Set([...items,...extra].map(x=>(x.date||'').slice(0,10)))].sort().reverse();
  const shown=filtered?days:days.filter(day=>day>Somhouse.addDays(today,-recordDays));
  const groups=shown.map(day=>{
   const list=items.filter(x=>(x.date||'').slice(0,10)===day),sum=Somhouse.rangeSummary(list,day,day);
   const parts=[sum.count?`🍼 ${totals(sum)}`:'',sum.sleepCount?sleepTotals(sum):'',sum.diaperCount?diaperTotals(sum):'',list.some(x=>x.type==='hospital')?`🏥 ${list.filter(x=>x.type==='hospital').length}건`:''].filter(Boolean).join(' · ');
-  return `<section class="day-group"><h3 class="day-head">${esc(dayLabel(day))}${parts?`<span>${esc(parts)}</span>`:''}</h3>${list.map(x=>item(x,'records',false,true)).join('')}</section>`;
+  const more=extra.filter(x=>x.date.slice(0,10)===day).map(x=>({date:x.date,html:`<div class="item"><button type="button" class="plain small done-toggle" data-page="${esc(x.page)}">보기</button><strong>${esc(x.text)}</strong><p>${esc(x.date.slice(11))}</p></div>`}));
+  const rows=list.map(x=>({date:x.date||'',html:item(x,'records',false,true)}));
+  const ordered=more.length?[...rows,...more].sort((a,b)=>b.date.localeCompare(a.date)):rows;
+  return `<section class="day-group"><h3 class="day-head">${esc(dayLabel(day))}${parts?`<span>${esc(parts)}</span>`:''}</h3>${ordered.map(x=>x.html).join('')}</section>`;
  }).join('');
  const hidden=days.length-shown.length;
  return groups+(hidden?`<button class="secondary more" data-more-days="7">이전 기록 더 보기 (${hidden}일 남음)</button>`:'');
@@ -488,8 +495,8 @@ function listView(k){
  const items=Somhouse.filter(sorted(k),filters[k]),now=Somhouse.localDateTime();
  const head=k==='schedule'?`다가오는 ${items.filter(x=>x.date>=now).length} · 지난 ${items.filter(x=>x.date<now).length}`:k==='shopping'?`살 것 ${items.filter(x=>x.done!=='yes').length} · 산 것 ${items.filter(x=>x.done==='yes').length}`:`기록 ${items.length}개`;
   const kids=k==='schedule'?`<p class="caption kids">👶 아기: ${children().map(esc).join(', ')||'아직 등록하지 않았어요'} <button class="plain small" data-manage-children="1">${children().length?'아기 이름 관리':'＋ 아기 등록'}</button></p>`:'';
- const add=k==='records'?'<button data-add="feeding">수유 추가</button><button class="secondary" data-add="sleep">수면 추가</button><button class="secondary" data-add="diaper">기저귀 추가</button><button class="secondary" data-add="hospital">병원 추가</button>':`<button data-add="${k}">추가하기</button>`;
- const body=k==='schedule'?scheduleItems(items):k==='shopping'?shoppingItems(items):items.length?recordGroups(items):'';
+ const add=k==='records'?'<button data-add="feeding">수유 추가</button><button class="secondary" data-add="sleep">수면 추가</button><button class="secondary" data-add="diaper">기저귀 추가</button><button class="secondary" data-add="hospital">병원 추가</button>'+featureHost.entries():`<button data-add="${k}">추가하기</button>`;
+ const body=k==='schedule'?scheduleItems(items):k==='shopping'?shoppingItems(items):items.length||(!Object.values(filters.records).some(Boolean)&&featureHost.timeline().length)?recordGroups(items):'';
  return `<h1>${pageTitles[k]}</h1><p>${names[k]}</p>${kids}${k==='shopping'?stockCard()+rebuyCard():aiHelpCard(k)}${k==='records'?checksCard():''}${featureHost.slot(k)}<div class="heading"><h2>${head}</h2><div class="quick">${add}</div></div>${filterView(k)}${body||`<div class="card empty">${data[k].length?'검색 조건에 맞는 기록이 없어요. 조건을 바꾸거나 초기화해보세요.':'아직 기록이 없어요. 추가 버튼으로 시작해보세요.'}</div>`}${k==='records'?voiceHelp():''}`;
 }
 function shoppingItems(items){
