@@ -112,6 +112,7 @@
     id: 'growth',
     init() { H.style('growth', '.growth-card p{margin:0 0 4px}.growth-values small,.growth-card small{color:#6d7971}'); },
     slots: {stats: statsCard},
+    entry: {label: '📈 성장', page: 'growth'},
     pages: {growth: {title: '성장 기록', view: pageView}},
     reset() { Object.assign(ui, {show: 'weight', status: '', child: ''}); },
     async click(button) {

@@ -127,3 +127,9 @@ test('the stats tab links to it and another family has to wait for the gate', as
  b.eval("shared.family={home:false,name:'다른 가족'};render()");
  assert.doesNotMatch(b.get('#content').innerHTML, /성장 기록/);
 });
+
+test('its page opens from home and from the record page', async () => {
+ const b = browser({features: {growth: 'home'}, modules: ['growth']});
+ await b.login();
+ for (const page of ['home', 'records']) { b.eval(`page='${page}';render()`); assert.match(b.get('#content').innerHTML, /data-page="growth">📈 성장</, page); }
+});
