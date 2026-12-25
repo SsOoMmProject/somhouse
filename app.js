@@ -16,7 +16,7 @@ const shared=window.SomhouseShared?new window.SomhouseShared.Client():null;
 let mode=shared?.token?'shared':'login', sharedReady=false, busy=false, refreshing=false, refreshTask=null, migratedRaw, legacyWarning='', needsRender=false;
 let ai={config:null,checking:false,pending:false,selected:''}, googleStatusHtml='', dashboardHtml='', missedPolls=0, googleFooter='';
 // Optional features (features.js); with none turned on, every call below is a no-op.
-const featureHost=typeof SomhouseFeatures!=='undefined'?SomhouseFeatures:{slot:()=>'',page:()=>null,click:async()=>false,reset(){},start(){},stamp:()=>''};
+const featureHost=typeof SomhouseFeatures!=='undefined'?SomhouseFeatures:{slot:()=>'',mark:()=>'',page:()=>null,click:async()=>false,reset(){},start(){},stamp:()=>''};
 function message(text){$('#connection-status').textContent=text;}
 function accountMessage(text){
  const status=$('#account-status');
@@ -183,7 +183,7 @@ function dday(date){
 }
 function item(x,k,compact=false,timeOnly=false){
  const when=timeOnly?(x.date||'').slice(11):(x.date||'').replace('T',' ');
- const badges=`${k==='schedule'&&x.date?dday(x.date):''}${x.confirm==='category'?'<span class="badge warn">종류 확인 필요</span>':''}`;
+ const badges=`${k==='schedule'&&x.date?dday(x.date):''}${x.confirm==='category'?'<span class="badge warn">종류 확인 필요</span>':''}${featureHost.mark(x,k)}`;
  // A feeding that came from the primary Calendar can push a web correction back to its original event (PR #15).
  // Only when the Calendar title would actually change; while waiting, a label instead of a second button.
  const gs=shared?.googleStatus,writeback=compact||k!=='records'?'':(gs?.writeback_pending||[]).includes(x.id)?'<span class="badge gcal done-toggle">📆 캘린더 반영 중</span>':(gs?.writeback_ready||[]).includes(x.id)?`<button class="secondary done-toggle" data-writeback="${esc(x.id)}">캘린더에도 반영</button>`:'';
@@ -210,7 +210,7 @@ function reviewCard(x){
 }
 function reviewView(){
  const cards=reviewItems().map(reviewCard).join('');
- return `<h1>확인 필요</h1><p>음성이나 캘린더로 남겼지만 그대로 저장하지 못한 입력이에요. 첫 번째 버튼을 누르면 종류·양·시각을 고칠 수 있는 입력창이 열려요. Google의 원본 Task·일정은 바뀌지 않고, 처리 이력은 원본 시트에 남아요.</p>${cards||'<div class="card empty">확인할 입력이 없어요.</div>'}<button class="plain" data-page="home">← 홈으로</button>`;
+ return `<h1>확인 필요</h1><p>음성이나 캘린더로 남겼지만 그대로 저장하지 못한 입력이에요. 첫 번째 버튼을 누르면 종류·양·시각을 고칠 수 있는 입력창이 열려요. Google의 원본 Task·일정은 바뀌지 않고, 처리 이력은 원본 시트에 남아요.</p>${cards&&aiHelpOption()?'<p class="caption">‘✨ AI로 해석’을 누른 입력의 원문만 고른 AI로 보내요. 무료 Gemini 키는 보낸 내용이 Google 서비스 개선에 쓰이고 사람이 검토할 수 있어요.</p>':''}${cards||'<div class="card empty">확인할 입력이 없어요.</div>'}<button class="plain" data-page="home">← 홈으로</button>`;
 }
 
 const filters={records:{},schedule:{},shopping:{}};
@@ -483,6 +483,7 @@ function recordGroups(items){
  return groups+(hidden?`<button class="secondary more" data-more-days="7">이전 기록 더 보기 (${hidden}일 남음)</button>`:'');
 }
 function listView(k){
+ const featurePage=featureHost.page(k);if(featurePage)return featurePage.view();
  const names={records:'기록을 누르면 고치거나 지울 수 있어요.',schedule:'병원 예약과 가족 일정을 관리해요. 일정을 누르면 고치거나 지울 수 있어요.',shopping:'‘✓ 샀어요’로 바로 완료하고, 항목을 누르면 고치거나 지울 수 있어요. Google 음성 장보기는 관리자가 상품 규격과 가격 검색을 설정한 경우에만 가격 비교 링크를 남겨요.'};
  const items=Somhouse.filter(sorted(k),filters[k]),now=Somhouse.localDateTime();
  const head=k==='schedule'?`다가오는 ${items.filter(x=>x.date>=now).length} · 지난 ${items.filter(x=>x.date<now).length}`:k==='shopping'?`살 것 ${items.filter(x=>x.done!=='yes').length} · 산 것 ${items.filter(x=>x.done==='yes').length}`:`기록 ${items.length}개`;
@@ -797,8 +798,7 @@ function render(){
  else{dashboard.hidden=true;if(dashboardHtml){dashboard.innerHTML='';dashboardHtml='';}}
  const past=document.querySelector('details.past');if(past)schedulePastOpen=past.open;
  showGoogleStatus(true);
- $('#content').innerHTML=page==='home'?homeView():page==='stats'?statsView():page==='review'?reviewView():page==='report'?reportView():featureHost.page(page)?featureHost.page(page).view():listView(page);
- if(page==='review'&&reviewItems().length)Promise.resolve().then(aiReviewAuto); // after this render, in the background
+ $('#content').innerHTML=page==='home'?homeView():page==='stats'?statsView():page==='review'?reviewView():page==='report'?reportView():listView(page);
  connectionView();
  const form=$('#filter-form');if(form){const apply=e=>{e?.preventDefault?.();const next=Object.fromEntries(new FormData(form));if(next.from&&next.to&&next.from>next.to){alert('시작 날짜는 마지막 날짜보다 늦을 수 없어요.');return}filters[page]=next;render()};form.onsubmit=apply;form.onchange=apply;}
 }
