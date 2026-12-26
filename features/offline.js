@@ -149,7 +149,7 @@
     const copy = mine(COPY);
     if (!copy || !valid(copy.data)) return;
     server = copy.data;
-    data = overlay(copy.data);
+    data = known(overlay(copy.data));
     if (copy.settings && Array.isArray(copy.settings.children)) shared.settings = copy.settings;
     const at = Number(mine(COPY_AT));
     lastSync = Number.isFinite(at) ? at : 0;
