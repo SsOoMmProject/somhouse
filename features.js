@@ -213,8 +213,11 @@
     return true;
   }
 
+  // The records to count and show: the picked baby's once babies are told apart (app.js), otherwise all of them.
+  const records = () => (typeof babyRecords === 'function' ? babyRecords() : data.records);
+
   const api = {BUILD, GATES, CATALOG, audience, gatePassed, loadable, allowed, register, start, slot, mark, entries, timeline, replaces, queues, page, click, reset, style,
-    items, stamp, save, remove, CAREGIVERS, me, setMe, signature, profiles, profileCard, ageOn, dayAtMonths, validDay};
+    items, records, stamp, save, remove, CAREGIVERS, me, setMe, signature, profiles, profileCard, ageOn, dayAtMonths, validDay};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SomhouseFeatures = api;
 })(typeof window !== 'undefined' ? window : this);

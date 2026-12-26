@@ -127,6 +127,16 @@ test('a phone that still shows an older page leaves out record types it does not
  assert.deepEqual(JSON.parse(b.eval('JSON.stringify(data.records.map(x=>x.id))')), ['a'], 'a damaged record of a known kind is still refused');
 });
 
+test('a feature counts the records of the baby on screen once the app tells babies apart', async () => {
+ const server = {...family(), data: {records: ['a', 'b'].map(id => ({id, type: 'diaper', date: '2026-11-20T09:00', category: '소변', memo: ''})), schedule: [], shopping: []}}, b = browser({server});
+ await b.login();
+ b.eval('globalThis.babyRecords=undefined');
+ const ids = () => JSON.parse(b.eval('JSON.stringify(SomhouseFeatures.records().map(x=>x.id))'));
+ assert.deepEqual(ids(), ['a', 'b']);
+ b.eval("globalThis.babyRecords=()=>data.records.filter(x=>x.id==='b')");
+ assert.deepEqual(ids(), ['b']);
+});
+
 test('a turned-on feature file is requested once', () => {
  const added = [], b = browser({features: {briefing: 'home'}});
  b.context.document.head = {appendChild: x => added.push(x)};
