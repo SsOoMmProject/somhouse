@@ -15,15 +15,14 @@ import test_families
 import server as server_module
 from server import FamilyServer, MAX_FEATURE_ITEM, Store
 
-PASSWORDS = {"family1": "test-password-1", "family2": "test-password-2", "guest": "guest-password-1"}
-
 
 class FeatureItems(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="somhouse-features-")
         self.store = Store(self.temp.name)
-        for name, password in PASSWORDS.items():
-            self.store.password(name, password)
+        self.store.password("family1", "test-password-1")
+        self.store.password("family2", "test-password-2")
+        self.store.password("guest", "guest-password-1")
         self.server = FamilyServer(("127.0.0.1", 0), self.store)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -47,8 +46,8 @@ class FeatureItems(unittest.TestCase):
             with error:
                 return error.code, error.read()
 
-    def login(self, name="family1"):
-        return self.request("/api/login", "POST", {"username": name, "password": PASSWORDS[name]})[1]["token"]
+    def login(self, name="family1", password="test-password-1"):
+        return self.request("/api/login", "POST", {"username": name, "password": password})[1]["token"]
 
     def put(self, token, feature="meds", item=None):
         return self.request("/api/feature-data", "POST", {"feature": feature, "action": "put", "item": item or {"id": "a", "name": "해열제"}}, token)
@@ -58,7 +57,7 @@ class FeatureItems(unittest.TestCase):
         self.assertNotIn("features", settings)
 
     def test_items_are_shared_within_the_family_and_removed_one_by_one(self):
-        one, two = self.login(), self.login("family2")
+        one, two = self.login(), self.login("family2", "test-password-2")
         self.assertEqual(self.put(one)[0], 200)
         self.assertEqual(self.put(two, item={"id": "b", "name": "유산균"})[0], 200)
         seen = self.request("/api/data", token=one)[1]["settings"]["features"]["meds"]
@@ -78,7 +77,7 @@ class FeatureItems(unittest.TestCase):
                      {"feature": "meds", "action": "put", "item": {"id": "big", "text": "x" * MAX_FEATURE_ITEM}}):
             self.assertEqual(self.request("/api/feature-data", "POST", body, token)[0], 400, body.get("action"))
         self.assertEqual(self.put(None)[0], 401)
-        self.assertEqual(self.put(self.login("guest"))[0], 403)
+        self.assertEqual(self.put(self.login("guest", "guest-password-1"))[0], 403)
         self.assertNotIn("features", self.request("/api/data", token=token)[1]["settings"])
 
     def test_the_item_limit_allows_edits_but_not_new_items(self):
