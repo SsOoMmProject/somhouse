@@ -103,6 +103,95 @@ test('diaper changes take one tap and show on home, records and day totals',asyn
  assert.match(b.get('#content').innerHTML,/data-add="diaper">기저귀 추가/);
 });
 
+test('play and tummy time take one tap on home, then their times and memo can be edited',async()=>{
+ const server=family(),b=browser({server});await b.login();b.eval("page='home';render()");
+ const click=dataset=>b.events.get('click')({target:{closest:()=>({dataset})}});
+ let html=b.get('#content').innerHTML;
+ assert.match(html,/🧸 마지막 활동<\/p><strong>기록 없음/);
+ assert.match(html,/data-activity="놀이">🧸 놀이<\/button><button class="secondary small" data-activity="터미타임">🐢 터미타임<\/button><button class="secondary small" data-activity="기타">✨ 기타/);
+ assert.match(html,/오늘 터미타임 0분<\/span>/);
+ const before=b.eval('Somhouse.localDateTime()');
+ await click({activity:'터미타임'});
+ const saved=server.data.records.find(x=>x.type==='activity'),after=b.eval('Somhouse.localDateTime()');
+ assert.equal(b.get('#dialog').open,false);
+ assert.deepEqual([saved.category,saved.end,saved.memo],['터미타임','','']);
+ assert.ok(saved.date>=before&&saved.date<=after);  // saved at the moment of the tap
+ html=b.get('#content').innerHTML;
+ assert.match(html,/🧸 마지막 활동<\/p><strong>방금<\/strong><span>[0-9:]+ · 🐢 터미타임<\/span>/);
+ assert.match(html,/오늘 터미타임 0분 · 1회 \(끝 시각 없는 1회 빼고\)/);
+ assert.match(html,/🧸 활동 1회 \(터미타임 1회\)/);
+ assert.match(b.get('#toast').innerHTML,/🐢 터미타임 저장했어요/);
+ await click({activity:'목욕'});  // not a kind: nothing happens
+ assert.equal(server.data.records.filter(x=>x.type==='activity').length,1);
+ // The toast's edit opens the form with start, end and memo.
+ await click({toast:'1'});
+ assert.equal(b.get('#dialog').open,true);
+ assert.match(b.get('#formtitle').textContent,/수정 · 놀이·터미타임/);
+ const fields=b.get('#fields').innerHTML;
+ assert.match(fields,/시작 시각 \*<input name="date" type="datetime-local"/);
+ assert.match(fields,/끝 시각 \(선택\)<input name="end" type="datetime-local"/);
+ assert.match(fields,/<option >놀이<\/option><option selected>터미타임<\/option><option >기타<\/option>/);
+ const end=b.eval(`(()=>{const [d,t]='${saved.date}'.split('T'),[y,m,dd]=d.split('-').map(Number),[h,mi]=t.split(':').map(Number);return Somhouse.localDateTime(new Date(y,m-1,dd,h,mi+15));})()`);
+ b.get('#form').values={date:saved.date,end:saved.date,category:'터미타임',memo:'<매트>'};
+ await b.get('#form').onsubmit({preventDefault(){},target:b.get('#form')});
+ assert.match(b.alerts.at(-1),/끝 시각은 시작 시각보다 늦게/);
+ assert.equal(server.data.records.find(x=>x.id===saved.id).end,'');
+ b.get('#form').values={date:saved.date,end,category:'터미타임',memo:'<매트>'};
+ await b.get('#form').onsubmit({preventDefault(){},target:b.get('#form')});
+ assert.deepEqual([server.data.records.find(x=>x.id===saved.id).end,server.data.records.find(x=>x.id===saved.id).memo],[end,'<매트>']);
+ b.eval("page='home';render()");
+ assert.match(b.get('#content').innerHTML,/오늘 터미타임 15분 · 1회<\/span>/);
+ b.eval("page='records';render()");
+ html=b.get('#content').innerHTML;
+ assert.match(html,/🐢 활동 · 터미타임 · [0-9:]+~[0-9: -]+ \(15분\)/);
+ assert.match(html,/&lt;매트&gt;/);assert.doesNotMatch(html,/<매트>/);
+ assert.match(html,/🧸 활동 1회 \(터미타임 1회 · 15분\)/);
+ assert.match(html,/data-add="activity">활동 추가/);
+ assert.match(html,/<option value="activity" >놀이·터미타임<\/option>/);
+});
+
+test('activities join the 7-day pattern and the calendar day details',async()=>{
+ const server=family(),b=browser({server});
+ const today=b.eval('Somhouse.localDateTime().slice(0,10)'),yesterday=b.eval(`Somhouse.addDays('${today}',-1)`);
+ server.data.records.push({id:'a1',type:'activity',date:yesterday+'T12:00',end:yesterday+'T12:20',category:'놀이',memo:''},
+  {id:'a2',type:'activity',date:yesterday+'T18:00',end:'',category:'터미타임',memo:''});
+ await b.login();b.eval("page='stats';render()");
+ const html=b.get('#content').innerHTML;
+ assert.match(html,/<span class="lg activity"><\/span>놀이·터미타임/);
+ const rows=html.split('class="pt-row"');
+ assert.match(rows[2],/어제/);
+ assert.match(rows[2],/class="pt-activity" style="left:50.00%" data-action="edit" data-key="records" data-id="a1" title="활동 12:00 놀이"/);
+ assert.match(rows[2],/class="pt-activity" style="left:75.00%" [^>]*data-id="a2"/);
+ assert.match(rows[1],/기록 없음/);
+ b.eval(`calendarDay='${yesterday}';page='schedule';render()`);
+ const board=b.get('#dashboard').innerHTML;
+ assert.match(board,/<h4>🧸 활동 2회<\/h4><p>12:00~12:20 \(20분\) · 🧸 놀이 <button class="plain small" data-action="edit" data-key="records" data-id="a1">/);
+ assert.match(board,/<p>18:00 · 🐢 터미타임 /);
+});
+
+test('milk is a feeding kind measured in ml',async()=>{
+ const server=family();
+ server.data.records.push({id:'u',type:'feeding',date:'2026-11-17T07:12',category:'기타',amount:'100ml',memo:'',confirm:'category'});
+ const b=browser({server});await b.login();
+ b.eval("page='home';render()");
+ assert.match(b.get('#content').innerHTML,/data-confirm-id="u" data-confirm-category="우유">우유<\/button>/);
+ b.eval("openForm('feeding')");
+ assert.match(b.get('#fields').innerHTML,/<option >혼합<\/option><option >우유<\/option><option >기타<\/option>/);
+ assert.equal(b.eval("amountField('우유','')").includes('<span class="unit">ml</span>'),true);
+ assert.equal(b.eval("lastAmount('우유')"),'100');
+ const asked=[];b.context.confirm=text=>{asked.push(text);return true;};
+ const now=b.eval('Somhouse.localDateTime()');
+ b.get('#form').values={date:now,category:'우유',amount:'150',memo:''};
+ await b.get('#form').onsubmit({preventDefault(){},target:b.get('#form')});
+ assert.equal(asked.length,0);
+ const milk=server.data.records.find(x=>x.category==='우유');
+ assert.equal(milk.amount,'150ml');
+ assert.equal(b.eval("lastAmount('우유')"),'150');
+ b.eval("page='records';render()");
+ assert.match(b.get('#content').innerHTML,/🥛 우유 · 150ml/);
+ assert.equal(b.eval(`Somhouse.rangeSummary(data.records,'${now.slice(0,10)}','${now.slice(0,10)}').volume`),150);
+});
+
 test('breastfeeding timer runs on home, and the handoff note is one line for the next caregiver',async()=>{
  const server=family(),b=browser({server});await b.login();b.eval("page='home';render()");
  const click=dataset=>b.events.get('click')({target:{closest:()=>({dataset})}});
