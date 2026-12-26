@@ -7,10 +7,14 @@ function valid(d){
   const fields=(x,required)=>object(x)&&Object.values(x).every(v=>typeof v==='string')&&required.every(k=>typeof x[k]==='string'&&x[k].length>0);
   if(!object(d)||!['records','schedule','shopping'].every(k=>Array.isArray(d[k])))return false;
   const need={feeding:['category','amount'],sleep:['category'],diaper:['category'],hospital:['hospital','reason']};
-  return d.records.every(x=>Object.hasOwn(need,x?.type)&&fields(x,['id','type','date',...need[x.type]]))
+  return d.records.every(x=>object(x)&&fields(x,['id','type','date',...(Object.hasOwn(need,x.type)?need[x.type]:[])]))
     &&d.schedule.every(x=>fields(x,['id','date','title']))
     &&d.shopping.every(x=>fields(x,['id','title','quantity'])&&(x.done===undefined||['yes','no'].includes(x.done)));
 }
+// A phone still showing the page from before an update gets record types it does not know. It leaves those out and keeps
+// working; refusing them would hide every record of the family until the page is opened again.
+const RECORD_TYPES=['feeding','sleep','diaper','hospital'];
+function known(d){return d.records.every(x=>RECORD_TYPES.includes(x.type))?d:{...d,records:d.records.filter(x=>RECORD_TYPES.includes(x.type))};}
 // The old device key is read only, and is automatically merged after login.
 const shared=window.SomhouseShared?new window.SomhouseShared.Client():null;
 let mode=shared?.token?'shared':'login', sharedReady=false, busy=false, refreshing=false, refreshTask=null, migratedRaw, legacyWarning='', needsRender=false;
@@ -127,8 +131,8 @@ function refreshShared(force=false){
    const next=await loadFamilyData();
    if(shared.token!==token)return;
    if(!valid(next))throw Error('기록을 확인하지 못했어요. 다시 연결하고 있습니다.');
-   const changed=JSON.stringify(next)!==JSON.stringify(data)||(['review','home'].includes(page)&&JSON.stringify(shared.googleStatus)!==statusBefore)||(page==='review'&&JSON.stringify(reviewItems())!==reviewBefore)||featureHost.stamp()!==featuresBefore,wasReady=sharedReady;
-   data=next;sharedReady=true;missedPolls=0;lastSync=Date.now();if(changed)needsRender=true;
+   const changed=JSON.stringify(known(next))!==JSON.stringify(data)||(['review','home'].includes(page)&&JSON.stringify(shared.googleStatus)!==statusBefore)||(page==='review'&&JSON.stringify(reviewItems())!==reviewBefore)||featureHost.stamp()!==featuresBefore,wasReady=sharedReady;
+   data=known(next);sharedReady=true;missedPolls=0;lastSync=Date.now();if(changed)needsRender=true;
    message(shared.readOnly?'게스트 보기예요. 실제 가족 기록이 아닌 예시 기록이에요. 입력창은 열어 볼 수 있지만 저장·수정·삭제는 되지 않아요.':'기록은 자동으로 저장되고 가족과 함께 업데이트돼요.'+legacyWarning);
    if((needsRender||!wasReady)&&(!editingScreen()||!wasReady))render();else connectionView();
    if(quickPending)setTimeout(runQuick,0);
@@ -154,7 +158,7 @@ async function sharedChange(operation,wait=true){
   const next=await operation();
   if(shared.token!==token)return false;
   if(!valid(next))throw Error('저장 결과를 확인하지 못했어요. 입력을 유지하고 다시 연결해 주세요.');
-  data=next;message('저장했어요. 가족의 기록에 반영됐어요.');return true;
+  data=known(next);message('저장했어요. 가족의 기록에 반영됐어요.');return true;
  }catch(error){
   if(shared.token===token){
    if(error.status===401)showLogin(error.message);else message(error.message);
@@ -924,13 +928,13 @@ document.addEventListener('click',async e=>{
 $('#close').onclick=$('#cancel').onclick=()=>{if(!busy)$('#dialog').close();};
 $('#delete-item').onclick=async()=>{
  if(busy||!editing)return;
- const k=['feeding','hospital','sleep','diaper'].includes(kind)?'records':kind;
+ const k=RECORD_TYPES.includes(kind)?'records':kind;
  if(confirm('이 항목을 삭제할까요?')&&await changeItem(k,editing,true)){$('#dialog').close();render();}
 };
 $('#dialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('#form').onsubmit=async e=>{
  e.preventDefault();if(busy)return;
- const k=['feeding','hospital','sleep','diaper'].includes(kind)?'records':kind;
+ const k=RECORD_TYPES.includes(kind)?'records':kind;
  const x={...(editing||{}),...Object.fromEntries(new FormData(e.target)),id:editing?.id||draftId};
  if(k==='records'){x.type=kind;delete x.confirm;}if(k==='shopping'&&!x.done)x.done='no';
  for(const field of schemas[kind])x[field[0]]=String(x[field[0]]||'').trim();

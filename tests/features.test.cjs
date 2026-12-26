@@ -112,6 +112,20 @@ test('each phone remembers who holds it, apart from the shared account', async (
  assert.equal(b.eval('SomhouseFeatures.me()'), '', 'another account starts without a name');
 });
 
+test('a phone that still shows an older page leaves out record types it does not know and keeps working', async () => {
+ const feeding = {id: 'a', type: 'feeding', date: '2026-11-20T09:00', category: '분유', amount: '120ml', memo: ''}, later = {id: 'z', type: 'something-new', date: '2026-11-20T10:00', title: 'x'};
+ const server = {...family(), data: {records: [feeding, later], schedule: [], shopping: []}}, b = browser({server});
+ await b.login();
+ assert.equal(b.eval('sharedReady'), true);
+ assert.deepEqual(JSON.parse(b.eval('JSON.stringify(data.records.map(x=>x.id))')), ['a']);
+ assert.equal(await b.eval(`changeItem('records',${JSON.stringify({...feeding, amount: '90ml'})})`), true);
+ assert.deepEqual(server.data.records.map(x => x.id), ['a', 'z'], 'the new kind stays on the server');
+ for (const page of ['home', 'records', 'stats', 'schedule']) { b.eval(`page='${page}';render()`); assert.doesNotMatch(b.get('#content').innerHTML, /undefined/); }
+ server.data.records.push({id: 'broken', type: 'feeding', date: '2026-11-20T11:00'});
+ await b.eval('refreshShared(true)');
+ assert.deepEqual(JSON.parse(b.eval('JSON.stringify(data.records.map(x=>x.id))')), ['a'], 'a damaged record of a known kind is still refused');
+});
+
 test('a turned-on feature file is requested once', () => {
  const added = [], b = browser({features: {briefing: 'home'}});
  b.context.document.head = {appendChild: x => added.push(x)};
