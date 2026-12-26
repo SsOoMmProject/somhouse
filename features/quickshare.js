@@ -28,7 +28,7 @@
   const label = x => `${icon(x)} ${x.type === 'diaper' ? `기저귀 ${x.category}` : `${x.category} ${x.amount}`}`;
   // What this family records most often and has no button for yet.
   function ideas(list) {
-    return Somhouse.recentFeedings(data.records).map(x => buttonOf({id: 'idea', type: 'feeding', ...x})).filter(x => x && !list.some(y => same(x, y))).slice(0, 3);
+    return Somhouse.recentFeedings(H.records()).map(x => buttonOf({id: 'idea', type: 'feeding', ...x})).filter(x => x && !list.some(y => same(x, y))).slice(0, 3);
   }
   function editor(list) {
     const rows = list.map((x, i) => `<div class="check-row qs-row"><p><strong>${esc(label(x))}</strong></p><div class="actions"><button type="button" class="plain small" data-qs-move="${esc(x.id)}:-1"${i ? '' : ' disabled'} aria-label="앞으로">◀</button><button type="button" class="plain small" data-qs-move="${esc(x.id)}:1"${i < list.length - 1 ? '' : ' disabled'} aria-label="뒤로">▶</button><button type="button" class="plain small" data-qs-remove="${esc(x.id)}">지우기</button></div></div>`).join('');
