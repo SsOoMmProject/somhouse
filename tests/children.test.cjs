@@ -203,3 +203,79 @@ test('baby names are escaped on the buttons', async () => {
   assert.match(bar, /&lt;i&gt;솜&lt;\/i&gt;/);
   assert.doesNotMatch(bar, /<i>/);
 });
+
+test('records checks, the calendar and the paediatrician summary count one baby at a time', async () => {
+  const server = twins(), noon = Somhouse.localDateTime().slice(0, 10) + 'T00:01';
+  server.data.records = [{...feeding('a', '100ml', 0, '솜이'), date: noon}, {...feeding('b', '100ml', 0, '솜이2'), date: noon}, {...feeding('c', '70ml', 0, '솜이2'), date: noon}];
+  const b = browser({server});
+  await b.login();
+  assert.equal(b.eval("recordChecks().filter(x=>x.kind==='twin').length"), 0, 'twins fed the same amount at once are not a duplicate');
+  assert.equal(b.eval('reportData().days.at(-1).ml'), 100);
+  assert.equal(b.eval(`dayItems('${noon.slice(0, 10)}').feeding.length`), 1);
+  assert.match(b.eval('reportView()'), /· 솜이 · 솜하우스 기록/);
+  await click(b, {child: '솜이2'});
+  assert.equal(b.eval('reportData().days.at(-1).ml'), 170);
+  assert.equal(b.eval(`dayItems('${noon.slice(0, 10)}').feeding.length`), 2);
+  assert.match(b.eval('reportView()'), /· 솜이2 · 솜하우스 기록/);
+  assert.match(b.eval('calendarView()'), /data-child="솜이2" aria-pressed="true"/);
+  server.data.records.push({...feeding('d', '70ml', 0, '솜이2'), date: noon});
+  await b.eval('refreshShared(true)');
+  assert.equal(b.eval("recordChecks().filter(x=>x.kind==='twin').length"), 1, 'a real duplicate of one baby is still found');
+});
+
+test('what an AI wrote about one baby is not shown for the other', async () => {
+  const b = browser({server: twins()});
+  await b.login();
+  b.eval("aiHelp.stats.summary='첫째 요약';report.text='첫째 메모'");
+  await click(b, {child: '솜이2'});
+  assert.equal(b.eval('aiHelp.stats.summary+report.text'), '');
+});
+
+test('activities, firsts and diaries belong to the picked baby', async () => {
+  const b = browser({server: twins(), features: {milestone: 'all'}, modules: ['milestone']});
+  await b.login();
+  b.eval("page='home';render()");
+  await click(b, {child: '솜이2'});
+  await click(b, {activity: '터미타임'});
+  assert.equal(b.server.data.records.find(x => x.type === 'activity').child, '솜이2');
+  assert.match(b.eval('nowCard()'), /오늘 터미타임 0분 · 1회/);
+  b.server.data.records.push({id: 'm', type: 'milestone', date: '2026-11-20', title: '뒤집기', memo: '', child: '솜이2'}, {id: 'y', type: 'diary', date: '2026-11-20', title: '둘째 일기', text: '글', child: '솜이2'});
+  await b.eval('refreshShared(true)');
+  const firsts = () => { b.eval("page='milestone';render()"); return b.get('#content').innerHTML; };
+  const diary = () => { b.eval("page='records';filters.records={type:'diary'};render()"); return b.get('#content').innerHTML; };
+  assert.match(firsts(), /기록 1개/); assert.match(diary(), /둘째 일기/);
+  await click(b, {child: '솜이'});
+  assert.match(firsts(), /기록 0개/); assert.doesNotMatch(diary(), /둘째 일기/);
+  assert.doesNotMatch(b.eval('nowCard()'), /터미타임 0분 · 1회/);
+});
+
+test('a stopwatch keeps the baby it was started for, whichever baby is on screen at the end', async () => {
+  const server = twins(), b = browser({server, features: {stopwatch: 'all'}, modules: ['stopwatch']}), base = b.context.fetch;
+  b.context.fetch = async (url, options) => {
+    if (!url.endsWith('/api/stopwatch')) return base(url, options);
+    const request = JSON.parse(options.body);
+    server.settings.stopwatch = request.action === 'start' ? {id: 'w', kind: request.kind, start: at(12) + ':00', by: 'x', child: request.child} : null;
+    return {ok: true, json: async () => JSON.parse(JSON.stringify({data: server.data, settings: server.settings}))};
+  };
+  await b.login();
+  b.eval("page='home';render()");
+  await click(b, {child: '솜이2'});
+  await click(b, {swStart: 'tummy'});
+  assert.equal(server.settings.stopwatch.child, '솜이2');
+  await click(b, {child: '솜이'});
+  assert.match(b.get('#content').innerHTML, /솜이2 🐢 터미타임 재는 중/);
+  await click(b, {swStop: 'finish'});
+  assert.equal(server.data.records.find(x => x.type === 'activity').child, '솜이2');
+});
+
+test('the same names in another order are not sent as a rename', async () => {
+  const b = browser({server: twins()}), sent = [];
+  await b.login();
+  b.context.saved = sent;
+  b.eval('shared.saveSettings=async(list,rename)=>{saved.push([list,rename]);return {data,settings:shared.settings};}');
+  b.context.prompt = () => '솜이2, 솜이';
+  await b.eval('manageChildren()');
+  b.context.prompt = () => '솜이, 하늘';
+  await b.eval('manageChildren()');
+  assert.equal(JSON.stringify(sent), JSON.stringify([[['솜이2', '솜이'], null], [['솜이', '하늘'], {'솜이2': '하늘'}]]));
+});

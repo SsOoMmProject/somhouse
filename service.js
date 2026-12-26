@@ -96,11 +96,18 @@
       && (sleepMinutes(x) !== null ? x.end > start : x.date >= start));
     const slept = sleeps.map(x => overlapMinutes(x, start, end)).filter(v => v !== null);
     const diapers = records.filter(x => x.type === 'diaper' && inRange(x));
+    const activities = records.filter(x => x.type === 'activity' && inRange(x)), tummy = activities.filter(x => x.category === '터미타임');
     return {from, to, count: entries.length, ...measuredVolume(entries),
             minutes: Number(minutes.reduce((a, b) => a + b, 0).toFixed(1)), timedCount: minutes.length,
             sleepCount: sleeps.length, sleepMinutes: slept.reduce((a, b) => a + b, 0), sleepTimed: slept.length,
             diaperCount: diapers.length, peeCount: diapers.filter(x => x.category !== '대변').length,
-            pooCount: diapers.filter(x => x.category !== '소변').length};
+            pooCount: diapers.filter(x => x.category !== '소변').length,
+            activityCount: activities.length, tummyCount: tummy.length, tummyMinutes: tummyMinutes(tummy)};
+  }
+  // Tummy time adds up only for records with an end time; a one-tap record has none until it is edited.
+  function tummyMinutes(records) {
+    return records.filter(x => x.type === 'activity' && x.category === '터미타임')
+      .map(x => sleepMinutes(x)).filter(v => v !== null).reduce((a, b) => a + b, 0);
   }
   // One day of sleep: minutes asleep that day (a sleep crossing midnight counts on each day it touches), split
   // into naps and night sleep by the sleep's kind; naps started that day; the longest finished sleep started that day.
@@ -151,7 +158,7 @@
     }
     const points = type => records.filter(x => x.type === type && x.date >= start && x.date < end && x.date <= current)
       .map(x => ({id: x.id, at: minute(x.date), category: x.category, amount: x.amount || ''}));
-    return {day, sleeps: sleeps.sort((a, b) => a.from - b.from), feedings: points('feeding'), diapers: points('diaper')};
+    return {day, sleeps: sleeps.sort((a, b) => a.from - b.from), feedings: points('feeding'), diapers: points('diaper'), activities: points('activity')};
   }
   // When the next feeding is likely: the last feeding plus the average gap of the last 7 days (gaps of 8 hours
   // or less, at least 3 of them). Null when there is not enough history.
@@ -208,7 +215,7 @@
       && (!options.to || (x.date || '').slice(0,10) <= options.to)
       && (!options.status || (x.done === 'yes' ? 'done' : 'pending') === options.status));
   }
-  const api = { localDateTime, summary, dailyFeeding, sleepDay, diaperDay, lastPoo, feedingVolume, feedingMinutes, sleepMinutes, duration, hasFeedingUnit, recentFeedings, rangeSummary, daySegments, nextFeeding, periodSummaries, monthGrid, weekStart, addDays, childOf, forChild, filter };
+  const api = { localDateTime, summary, dailyFeeding, sleepDay, diaperDay, lastPoo, feedingVolume, feedingMinutes, sleepMinutes, tummyMinutes, duration, hasFeedingUnit, recentFeedings, rangeSummary, daySegments, nextFeeding, periodSummaries, monthGrid, weekStart, addDays, childOf, forChild, filter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Somhouse = api;
 })(typeof window !== 'undefined' ? window : this);

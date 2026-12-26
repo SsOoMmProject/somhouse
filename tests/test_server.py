@@ -275,6 +275,37 @@ class FamilyAPI(unittest.TestCase):
         from google_records import task_title
         self.assertEqual(task_title("records", diaper), "기저귀 · 소변 05:55")
 
+    def test_activities_are_records_with_three_kinds(self):
+        token = self.login()
+        activity = {"id": "a1", "type": "activity", "date": "2026-11-20T10:00", "end": "", "category": "터미타임", "memo": ""}
+        for item_id, category in (("a1", "터미타임"), ("a2", "놀이"), ("a3", "기타")):
+            self.assertEqual(self.request(f"/api/items/records/{item_id}", "PUT", {**activity, "id": item_id, "category": category}, token)[0], 200)
+        timed = {**activity, "end": "2026-11-20T10:15", "memo": "매트에서"}
+        self.assertEqual(self.request("/api/items/records/a1", "PUT", timed, token)[0], 200)
+        for bad in ({**activity, "category": "목욕"}, {**activity, "category": ""}, {k: v for k, v in activity.items() if k != "category"},
+                    {**activity, "end": "2026-11-20T09:50"}, {**activity, "end": "2026-11-20T10:00"},
+                    {k: v for k, v in {**activity, "end": "2026-11-20T10:15"}.items() if k != "date"}):
+            self.assertEqual(self.request("/api/items/records/a9", "PUT", {**bad, "id": "a9"}, token)[0], 400)
+        records = self.request("/api/data", token=token)[1]["data"]["records"]
+        self.assertEqual(sorted((x["id"], x["category"], x.get("end", "")) for x in records),
+                         [("a1", "터미타임", "2026-11-20T10:15"), ("a2", "놀이", ""), ("a3", "기타", "")])
+        from google_records import task_title
+        self.assertEqual(task_title("records", timed), "활동 · 터미타임 10:00~10:15")
+        self.assertEqual(task_title("records", {**activity, "category": "놀이"}), "활동 · 놀이 10:00")
+
+    def test_milk_is_a_feeding_kind_in_ml_and_can_settle_an_unclear_kind(self):
+        token = self.login()
+        milk = {"id": "m1", "type": "feeding", "date": "2026-11-20T10:00", "category": "우유", "amount": "100ml", "memo": ""}
+        self.assertEqual(self.request("/api/items/records/m1", "PUT", milk, token)[0], 200)
+        with self.store.connect() as db:
+            db.execute("DELETE FROM feeding_aliases")  # other tests may have learned words in the shared store
+            db.execute("INSERT INTO items VALUES ('records','m2',?)",
+                       (json.dumps({**milk, "id": "m2", "category": "기타", "confirm": "category"}),))
+        code, body, _ = self.request("/api/confirm", "POST", {"id": "m2", "category": "우유"}, token)
+        saved = {x["id"]: x for x in body["data"]["records"]}
+        self.assertEqual((code, saved["m1"]["amount"], saved["m2"]["category"], "confirm" in saved["m2"]), (200, "100ml", "우유", False))
+        self.assertEqual(body["aliases"], {})  # typed by hand; never learned from voice
+
     def test_feeding_alarm_needs_google_calendar(self):
         token = self.login(1)
         self.assertEqual(self.request("/api/feeding-alarm", "POST", {"enabled": "yes"}, token)[0], 400)
@@ -425,6 +456,30 @@ class FamilyAPI(unittest.TestCase):
             # Schedules are not checked: their '누구 일정' is a separate field.
             plan = {"id": "s1", "date": "2026-11-20T10:00", "title": "검진", "child": "아무나"}
             self.assertEqual(self.request("/api/items/schedule/s1", "PUT", plan, token)[0], 200)
+        finally:
+            with self.store.connect() as db:
+                db.execute("DELETE FROM family_settings")
+
+    def test_new_names_or_a_new_order_leave_every_record_with_its_baby(self):
+        token = self.login()
+        names = lambda children, rename=None: self.request("/api/settings", "PUT", {"children": children, **({"rename": rename} if rename else {})}, token)
+        whose = lambda body: {x["id"]: x.get("child") for x in body["data"]["records"]}
+        put = lambda item_id, **more: self.request("/api/items/records/" + item_id, "PUT", {
+            "id": item_id, "type": "feeding", "date": "2026-11-20T10:00", "category": "분유", "amount": "120ml", **more}, token)
+        try:
+            put("old")
+            self.assertEqual(whose(names(["솜이"])[1]), {"old": None}, "the only baby needs no name on the record")
+            self.assertEqual(whose(names(["하늘", "솜이"])[1]), {"old": "솜이"}, "a baby added in front does not take the old records")
+            put("two", child="하늘")
+            self.request("/api/stopwatch", "POST", {"action": "start", "kind": "tummy", "child": "하늘"}, token)
+            code, body, _ = names(["바다", "솜이"], {"하늘": "바다"})
+            self.assertEqual((code, whose(body), body["settings"]["stopwatch"]["child"]), (200, {"old": "솜이", "two": "바다"}, "바다"))
+            self.assertEqual(whose(names(["솜이", "바다"])[1]), {"old": "솜이", "two": "바다"})
+            # Both renamed at once, each into the other's old name.
+            self.assertEqual(whose(names(["바다", "솜이"], {"솜이": "바다", "바다": "솜이"})[1]), {"old": "바다", "two": "솜이"})
+            # A removed baby's records keep the name, so adding the baby again brings them back.
+            self.assertEqual(whose(names(["바다"])[1]), {"old": "바다", "two": "솜이"})
+            self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "start", "kind": "play", "child": "없는아기"}, token)[0], 400)
         finally:
             with self.store.connect() as db:
                 db.execute("DELETE FROM family_settings")
@@ -594,6 +649,28 @@ class FamilyAPI(unittest.TestCase):
         state = self.request("/api/data", token=second)[1]["data"]
         self.assertEqual(state["records"], [x for k, x in entries if k == "records"])
         self.assertEqual(state["schedule"], [entries[2][1]])
+
+    def test_diary_is_shared_with_the_family_only_and_never_leaves_for_google(self):
+        bridge = GoogleRecords(self.store, {"binding": "diary-demo", "inbox": "@default", "task_list": "archive",
+                                           "spreadsheet": "test-sheet"})
+        first, second = self.login(), self.login(2)
+        diary = {"id": "d1", "type": "diary", "date": "2026-11-02", "title": "첫 뒤집기", "text": "솜이가 <b>뒤집었어요</b>"}
+        with patch.object(self.server, "google", bridge):
+            self.assertEqual(self.request("/api/items/records/d1", "PUT", diary, first)[0], 200)
+            for bad in (dict(diary, text=""), dict(diary, date="2026-11-02T10:00"), dict(diary, date=""),
+                        dict(diary, date="2026-02-31"), dict(diary, date="2026-13-45"),
+                        dict(diary, type="diaries")):
+                self.assertEqual(self.request("/api/items/records/d1", "PUT", bad, first)[0], 400)
+            self.assertEqual(self.request("/api/items/records/d2", "PUT", dict(diary, id="d2", title=""), first)[0], 200)
+            state = self.request("/api/data", token=second)[1]["data"]
+            self.assertEqual([x for x in state["records"] if x["id"] == "d1"], [diary])
+            self.assertEqual(self.request("/api/data")[0], 401)
+            for item_id in ("d1", "d2"):
+                self.assertEqual(self.request("/api/items/records/" + item_id, "DELETE", token=first)[0], 200)
+            with self.store.connect() as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM google_record_events WHERE item_id IN ('d1','d2')").fetchone())
+        self.assertEqual(self.request("/api/logout", "POST", {}, second)[0], 200)
+        self.assertEqual(self.request("/api/data", token=second)[0], 401)
 
     def test_google_records_use_one_web_copy_and_preserve_voice_original(self):
         bridge = GoogleRecords(self.store, {"binding": "demo", "inbox": "@default", "task_list": "archive",

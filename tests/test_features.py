@@ -116,12 +116,54 @@ class FeatureItems(unittest.TestCase):
         self.assertNotEqual(subprocess.run(command, capture_output=True, text=True).returncode, 0)
         self.assertEqual(len(self.request("/api/data", token=token)[1]["settings"]["features"]["meds"]), 1)
 
+    def test_one_stopwatch_is_shared_by_the_family_and_stopped_from_any_phone(self):
+        one, two = self.login(), self.login("family2", "test-password-2")
+        self.assertIsNone(self.request("/api/data", token=one)[1]["settings"]["stopwatch"])
+        for body in ({"action": "start", "kind": "bath"}, {"action": "start"}, {"action": "wipe"}):
+            self.assertEqual(self.request("/api/stopwatch", "POST", body, one)[0], 400, body)
+        status, started = self.request("/api/stopwatch", "POST", {"action": "start", "kind": "tummy", "by": "  엄마  "}, one)
+        self.assertEqual(status, 200)
+        watch = started["settings"]["stopwatch"]
+        self.assertEqual((watch["kind"], watch["by"]), ("tummy", "엄마"))
+        self.assertRegex(watch["start"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+        self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "start", "kind": "sleep"}, two)[0], 409, "one at a time")
+        self.assertEqual(self.request("/api/data", token=two)[1]["settings"]["stopwatch"], watch, "the other phone sees it")
+        # A stale stop for another stopwatch changes nothing; the right one ends it from the other phone.
+        self.request("/api/stopwatch", "POST", {"action": "stop", "id": "old"}, two)
+        self.assertEqual(self.request("/api/data", token=one)[1]["settings"]["stopwatch"], watch)
+        self.assertIsNone(self.request("/api/stopwatch", "POST", {"action": "stop", "id": watch["id"]}, two)[1]["settings"]["stopwatch"])
+        self.assertIsNone(self.request("/api/data", token=one)[1]["settings"]["stopwatch"])
+        # Without a name from the phone, the account is who started it; a long name is cut to 10 characters.
+        self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "start", "kind": "sleep"}, one)[1]["settings"]["stopwatch"]["by"], "family1")
+        self.request("/api/stopwatch", "POST", {"action": "stop", "id": self.request("/api/data", token=one)[1]["settings"]["stopwatch"]["id"]}, one)
+        long = self.request("/api/stopwatch", "POST", {"action": "start", "kind": "play", "by": "아주아주긴이름의보호자님"}, one)[1]
+        self.assertEqual(len(long["settings"]["stopwatch"]["by"]), 10)
+        self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "stop", "id": "x"}, self.login("guest", "guest-password-1"))[0], 403)
+        self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "stop", "id": "x"})[0], 401)
+
+    def test_the_stopwatch_keeps_no_records_of_its_own(self):
+        token = self.login()
+        self.assertEqual(self.put(token, "stopwatch", {"id": "sw-1", "kind": "tummy"})[0], 400)
+        started = self.request("/api/stopwatch", "POST", {"action": "start", "kind": "other"}, token)
+        self.assertEqual((started[0], started[1]["settings"]["stopwatch"]["kind"]), (200, "other"))
+        record = {"id": "sw-1", "type": "activity", "category": "터미타임", "date": "2026-11-20T10:00", "end": "2026-11-20T10:12", "memo": "스톱워치"}
+        self.assertEqual(self.request("/api/items/records/sw-1", "PUT", record, token)[0], 200)
+
     def test_only_feature_files_are_served(self):
         status, body = self.request("/features.js")
         self.assertEqual(status, 200)
         self.assertIn(b"SOMHOUSE_FEATURES", body)
         for path in ("/features/not-there.js", "/sw-other.js", "/features/../server.py", "/features/x.py", "/features/%2e%2e/server.py"):
             self.assertEqual(self.request(path)[0], 404, path)
+
+    def test_the_screen_choice_stays_on_each_phone(self):
+        status, body = self.request("/features/theme.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"localStorage", body)
+        self.assertNotIn("theme", server_module.FEATURE_STORES)
+        token = self.login()
+        self.assertEqual(self.put(token, "theme", {"id": "a", "value": "dark"})[0], 400)
+        self.assertNotIn("features", self.request("/api/data", token=token)[1]["settings"])
 
 
 class FamilySeparation(unittest.TestCase):

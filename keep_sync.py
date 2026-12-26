@@ -32,10 +32,11 @@ FIELDS = {
     "hospital": "병원", "reason": "방문 이유", "title": "이름", "quantity": "수량",
     "done": "구매 상태", "url": "상품 링크", "memo": "메모",
 }
-TITLES = {"feeding": "수유 기록", "hospital": "병원 방문", "schedule": "일정", "shopping": "구매 목록"}
+TITLES = {"feeding": "수유 기록", "hospital": "병원 방문", "milestone": "처음 해낸 날", "schedule": "일정", "shopping": "구매 목록"}
 RECORD_FIELDS = {
     "feeding": ("date", "category", "amount", "memo"),
     "hospital": ("date", "hospital", "reason", "memo"),
+    "milestone": ("date", "title", "memo"),
     "schedule": ("date", "title", "memo"),
     "shopping": ("title", "quantity", "done", "url", "memo"),
 }

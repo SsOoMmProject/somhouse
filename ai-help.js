@@ -218,10 +218,10 @@ function aiReviewGuess(x){
 // ④ The week in three lines. The app computes the numbers (complete days only: the 7 days up to
 // yesterday against the 7 before); the AI only puts them into words.
 function aiWeekNumbers(now=new Date()){
- const yesterday=Somhouse.addDays(Somhouse.localDateTime(now).slice(0,10),-1),tenth=v=>Math.round(v*10)/10;
+ const yesterday=Somhouse.addDays(Somhouse.localDateTime(now).slice(0,10),-1),tenth=v=>Math.round(v*10)/10,records=babyRecords();
  const week=(from,to)=>{
-  const s=Somhouse.rangeSummary(data.records,from,to,now);
-  const days=new Set(data.records.filter(x=>['feeding','sleep','diaper'].includes(x.type)&&x.date.slice(0,10)>=from&&x.date.slice(0,10)<=to).map(x=>x.date.slice(0,10))).size;
+  const s=Somhouse.rangeSummary(records,from,to,now);
+  const days=new Set(records.filter(x=>['feeding','sleep','diaper'].includes(x.type)&&x.date.slice(0,10)>=from&&x.date.slice(0,10)<=to).map(x=>x.date.slice(0,10))).size;
   return {from,to,days_with_records:days,feedings_per_day:tenth(s.count/7),measured_ml_per_day:s.measuredCount?tenth(s.volume/7):null,
    breastfeeding_minutes_per_day:s.timedCount?tenth(s.minutes/7):null,sleep_hours_per_day:tenth(s.sleepMinutes/7/60),
    diapers_per_day:tenth(s.diaperCount/7),poo_per_day:tenth(s.pooCount/7)};
@@ -236,14 +236,14 @@ function aiSummaryPrompt(numbers){
 숫자: ${JSON.stringify(numbers)}`;
 }
 async function aiHelpSummary(){
- const draft=aiHelp.stats,picked=aiHelpOption(),state=ai;
+ const draft=aiHelp.stats,picked=aiHelpOption(),state=ai,baby=pickedChild();
  if(!picked||draft.working)return;
  const numbers=aiWeekNumbers();
  if(!numbers.this_week.days_with_records&&!numbers.last_week.days_with_records){draft.status='요약할 기록이 아직 없어요. 며칠 기록한 뒤 다시 눌러 주세요.';render();return;}
  draft.working=true;draft.status=`${aiName(picked)}가 요약하고 있어요…`;render();
  try{
   const answer=await aiHelpAsk(picked,aiSummaryPrompt(numbers));
-  if(ai!==state)return;
+  if(ai!==state||pickedChild()!==baby)return;
   Object.assign(draft,{summary:answer.trim().slice(0,1000),by:aiName(picked),at:Somhouse.localDateTime(),status:''});
  }catch(error){
   if(ai!==state)return;

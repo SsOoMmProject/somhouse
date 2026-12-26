@@ -354,6 +354,10 @@ def task_title(kind, item):
             return f"수면 · {item['category']} {item['date'][11:16]}" + (f"~{item['end'][11:16]}" if item.get("end") else "")
         if item.get("type") == "diaper":
             return f"기저귀 · {item['category']} {item['date'][11:16]}"
+        if item.get("type") == "activity":
+            return f"활동 · {item['category']} {item['date'][11:16]}" + (f"~{item['end'][11:16]}" if item.get("end") else "")
+        if item.get("type") == "milestone":
+            return f"처음 해낸 날 · {item['title']} {item['date'][:10]}"
         return f"병원 · {item['hospital']}"
     return ("일정 · " if kind == "schedule" else "구매 · ") + item["title"]
 
@@ -637,6 +641,9 @@ class GoogleRecords:
         return True
 
     def queue(self, db, kind, item_id, item, action):
+        # Diaries stay with the logged-in family; this also keeps them out of backfill.
+        if kind == "records" and isinstance(item, dict) and item.get("type") == "diary":
+            return
         if item is not None:
             original = db.execute("""
                 SELECT voice_id FROM google_record_events
