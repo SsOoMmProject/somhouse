@@ -569,6 +569,28 @@ class FamilyAPI(unittest.TestCase):
         self.assertEqual(state["records"], [x for k, x in entries if k == "records"])
         self.assertEqual(state["schedule"], [entries[2][1]])
 
+    def test_diary_is_shared_with_the_family_only_and_never_leaves_for_google(self):
+        bridge = GoogleRecords(self.store, {"binding": "diary-demo", "inbox": "@default", "task_list": "archive",
+                                           "spreadsheet": "test-sheet"})
+        first, second = self.login(), self.login(2)
+        diary = {"id": "d1", "type": "diary", "date": "2026-11-02", "title": "첫 뒤집기", "text": "솜이가 <b>뒤집었어요</b>"}
+        with patch.object(self.server, "google", bridge):
+            self.assertEqual(self.request("/api/items/records/d1", "PUT", diary, first)[0], 200)
+            for bad in (dict(diary, text=""), dict(diary, date="2026-11-02T10:00"), dict(diary, date=""),
+                        dict(diary, date="2026-02-31"), dict(diary, date="2026-13-45"),
+                        dict(diary, type="diaries")):
+                self.assertEqual(self.request("/api/items/records/d1", "PUT", bad, first)[0], 400)
+            self.assertEqual(self.request("/api/items/records/d2", "PUT", dict(diary, id="d2", title=""), first)[0], 200)
+            state = self.request("/api/data", token=second)[1]["data"]
+            self.assertEqual([x for x in state["records"] if x["id"] == "d1"], [diary])
+            self.assertEqual(self.request("/api/data")[0], 401)
+            for item_id in ("d1", "d2"):
+                self.assertEqual(self.request("/api/items/records/" + item_id, "DELETE", token=first)[0], 200)
+            with self.store.connect() as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM google_record_events WHERE item_id IN ('d1','d2')").fetchone())
+        self.assertEqual(self.request("/api/logout", "POST", {}, second)[0], 200)
+        self.assertEqual(self.request("/api/data", token=second)[0], 401)
+
     def test_google_records_use_one_web_copy_and_preserve_voice_original(self):
         bridge = GoogleRecords(self.store, {"binding": "demo", "inbox": "@default", "task_list": "archive",
                                            "spreadsheet": "test-sheet"})
