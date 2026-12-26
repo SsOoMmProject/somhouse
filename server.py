@@ -76,18 +76,20 @@ def validate_item(kind, item):
     required = {"records": ["id", "type", "date"], "schedule": ["id", "date", "title"],
                 "shopping": ["id", "title", "quantity"]}[kind]
     if kind == "records":
-        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper", "activity", "diary"):
+        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper", "activity", "diary", "milestone"):
             raise Problem(400, "지원하지 않는 기록 종류입니다.")
         required += {"feeding": ["category", "amount"], "sleep": ["category"], "diaper": ["category"],
-                     "activity": ["category"], "hospital": ["hospital", "reason"], "diary": ["text"]}[item["type"]]
-        if item["type"] == "diary":
-            # The pattern alone lets days like 2026-02-31 through.
+                     "activity": ["category"], "hospital": ["hospital", "reason"], "diary": ["text"], "milestone": ["title"]}[item["type"]]
+        # A diary and a first are remembered by their day only; a time would be made up.
+        if item["type"] in ("diary", "milestone"):
+            value = item.get("date", "")
             try:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", item.get("date", "")):
-                    raise ValueError
-                date.fromisoformat(item["date"])
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value, re.ASCII):
+                    raise ValueError(value)
+                # The pattern alone lets impossible days such as 02-30 through.
+                date.fromisoformat(value)
             except ValueError:
-                raise Problem(400, "일기 날짜를 확인해 주세요.") from None
+                raise Problem(400, "일기 날짜를 확인해 주세요." if item["type"] == "diary" else "처음 해낸 날의 날짜를 확인해 주세요.") from None
         if item["type"] == "diaper" and item["category"] not in DIAPER_KINDS:
             raise Problem(400, "기저귀 종류는 소변·대변·둘 다 중에서 골라 주세요.")
         if item["type"] == "activity" and (item.get("category") not in ACTIVITY_KINDS
