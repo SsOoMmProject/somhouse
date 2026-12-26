@@ -24,6 +24,8 @@
     shareai: {title: '내 AI 앱으로 보내기', gate: 'none'},
     ask: {title: '기록에 물어보기', gate: 'none'},
     privacy: {title: '개인정보 동의·내 데이터', gate: 'none'},
+    stopwatch: {title: '길게 눌러 시간 재기', gate: 'none'},
+    theme: {title: '어두운 화면 고르기', gate: 'none'},
     meds: {title: '투약·체온 기록', gate: 'privacy'},
     growth: {title: '성장 기록', gate: 'privacy'},
     vaccines: {title: '예방접종·검진 일정', gate: 'privacy'},
@@ -127,7 +129,9 @@
     const list = objectOf(typeof shared !== 'undefined' && shared ? shared.settings?.features : null)[id];
     return Array.isArray(list) ? list : [];
   };
-  const stamp = () => JSON.stringify(typeof shared !== 'undefined' && shared ? shared.settings?.features || null : null);
+  // A feature may add shared state kept outside its items (a running stopwatch) so other phones redraw when it changes.
+  const stamp = () => JSON.stringify([typeof shared !== 'undefined' && shared ? shared.settings?.features || null : null,
+    ...active().map(m => guarded(m, () => m.stamp?.() ?? null, null))]);
   async function change(feature, action, item) {
     if (typeof shared === 'undefined' || !shared?.token) return false;
     if (shared.readOnly) { alert(READ_ONLY); return false; }
