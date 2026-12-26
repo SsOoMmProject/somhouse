@@ -149,15 +149,15 @@
   function card() {
     if (shared?.readOnly && !data.records.length) return '';
     const now = Somhouse.localDateTime(), at = minuteOf(now), rows = [], watch = watchOf(last(), now), mine = H.me();
-    const night = lastNight(data.records, now), feed = nextFeeding(data.records, now), nap = nextNap(data.records, now);
+    const list = H.records(), night = lastNight(list, now), feed = nextFeeding(list, now), nap = nextNap(list, now);
     if (watch) {
-      const since = between(data.records, minuteOf(watch.at), at + 1, at);
+      const since = between(list, minuteOf(watch.at), at + 1, at);
       rows.push(`<li><b>👀 지금 보는 사람: ${esc(watch.by)}</b> <span class="caption">${esc(hm(watch.at))}부터 · ${esc(watch.minutes < 1 ? '방금' : Somhouse.duration(watch.minutes) + '째')}</span><br>${since ? told(since) : '<span class="caption">이어받은 뒤로 아직 기록이 없어요</span>'}</li>`);
     }
     if (night) rows.push(`<li><b>🌙 지난밤</b> <span class="caption">${esc(hm(night.from))}~${esc(hm(night.to))}</span><br>${told(night)}</li>`);
     if (feed) rows.push(predictionLine('🍼', '수유', feed));
     if (nap) rows.push(predictionLine('😴', '잠', nap));
-    const recent = data.records.some(x => { const t = minuteOf(x.date); return t !== null && t <= at && at - t <= WATCH_HOURS * 60; });
+    const recent = list.some(x => { const t = minuteOf(x.date); return t !== null && t <= at && at - t <= WATCH_HOURS * 60; });
     if (!rows.length && !recent) return '';
     const take = shared?.readOnly ? '' : ui.naming ? nameForm()
       : watch && mine && watch.by === mine ? `<p class="caption">✅ 이어받은 상태예요 · 이 휴대폰: ${esc(mine)} <button type="button" class="plain small" data-brief="rename">이름 바꾸기</button></p>`
@@ -177,7 +177,7 @@
     id: 'briefing',
     init() { H.style('briefing', '.briefing ul{list-style:none;margin:0 0 6px;padding:0}.briefing li{padding:8px 0;border-top:1px solid #eeeee7}.briefing li:first-child{border-top:0}.briefing h2{margin:0 0 4px}.briefing{min-height:0;margin-bottom:14px}.brief-take{width:100%;min-height:52px;font-size:17px}.brief-names{padding:8px 0}'); },
     slots: {brief: card},
-    replaces: what => what === 'next-feeding' && Boolean(nextFeeding(data.records, Somhouse.localDateTime())),
+    replaces: what => what === 'next-feeding' && Boolean(nextFeeding(H.records(), Somhouse.localDateTime())),
     reset() { ui.naming = false; },
     async click(button) {
       const {brief, briefMe} = button.dataset || {};
