@@ -6,7 +6,7 @@
   const COMMON = ['첫 미소', '뒤집기', '혼자 앉기', '기어가기', '첫 걸음', '첫 이'];
   const ui = {profile: false};
 
-  const firsts = () => data.records.filter(x => x.type === 'milestone')
+  const firsts = () => babyRecords().filter(x => x.type === 'milestone')
     .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   // Counted the Korean way, the birth day being day 1 (so 백일 lands on day 100).
   function dayOfLife(birth, day) {
@@ -15,7 +15,7 @@
   }
 
   function view() {
-    const list = firsts(), readOnly = Boolean(shared?.readOnly), birth = host.profiles()[0]?.birth || '';
+    const list = firsts(), readOnly = Boolean(shared?.readOnly), who = pickedChild(), profiles = host.profiles(), birth = (who ? profiles.find(x => x.name === who) : profiles[0])?.birth || '';
     const chips = COMMON.map(name => {
       const saved = list.find(x => x.title === name);
       return saved
@@ -35,7 +35,7 @@
     }).join('');
     const intro = readOnly ? '처음 해낸 일과 그날을 모아 둬요.' : '처음 해낸 일과 그날을 모아 둬요. 기록을 누르면 날짜를 고치거나 지울 수 있어요.';
     const empty = readOnly ? '아직 기록이 없어요.' : '아직 기록이 없어요. 위에서 이름을 눌러 시작해 보세요.';
-    return `<h1>처음 해낸 날</h1><p>${intro}</p>${pick}${profile}`
+    return `<h1>처음 해낸 날</h1><p>${intro}</p>${childBar()}${pick}${profile}`
       + `<div class="heading"><h2>기록 ${list.length}개</h2></div>${rows || `<div class="card empty">${empty}</div>`}`
       + '<button type="button" class="plain" data-page="home">← 홈으로</button>';
   }

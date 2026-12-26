@@ -67,7 +67,7 @@
   async function start(kind) {
     if (!Object.hasOwn(KINDS, kind)) return;
     if (running()) { message('이미 재고 있는 시간이 있어요. 먼저 끝내거나 취소해 주세요.'); return; }
-    if (await call({action: 'start', kind, by: host.signature()})) {
+    if (await call({action: 'start', kind, by: host.signature(), child: pickedChild()})) {
       message(`${label(kind)} 시간을 재기 시작했어요. 가족의 다른 휴대폰에서도 보이고 거기서 끝낼 수 있어요.`);
       render();
     }
@@ -91,7 +91,9 @@
       // An activity shorter than a minute still counts as one; its end has to come after its start.
       ? {id, type: 'activity', date: from, end: end > from ? end : Somhouse.localDateTime(new Date(at(from) + 60000)), category: ACTIVITY[s.kind], memo: '스톱워치'}
       : {id, type: 'feeding', date: from, category: '모유', amount: `${minutes}분`, memo: `스톱워치 ${span}`};
-    const asleep = record.type === 'feeding' ? openSleep(record.date) : null;
+    // It belongs to the baby it was started for, whoever this phone shows now.
+    if (children().length > 1) record.child = children().includes(s.child) ? s.child : children()[0];
+    const asleep = record.type === 'feeding' ? openSleep(record.date, true, sameBaby(record)) : null;
     if (!await changeItem('records', record)) return;
     const woke = asleep && data.records.find(r => r.id === asleep.id && r.end);
     await stop(s);
@@ -110,7 +112,7 @@
     const s = running();
     if (!s) return '';
     const actions = shared.readOnly ? '' : '<div class="tile-actions"><button type="button" class="small" data-sw-stop="finish">끝내기</button><button type="button" class="plain small" data-sw-stop="cancel">취소</button></div>';
-    return `<section class="timer-box sw-box" aria-label="재는 중인 시간"><p class="timer-head">${label(s.kind)} 재는 중 <b data-sw-clock>${watch(elapsed(s))}</b></p>`
+    return `<section class="timer-box sw-box" aria-label="재는 중인 시간"><p class="timer-head">${children().length > 1 && children().includes(s.child) ? esc(s.child) + ' ' : ''}${label(s.kind)} 재는 중 <b data-sw-clock>${watch(elapsed(s))}</b></p>`
       + `<p class="caption">${esc(s.start.slice(11, 16))} 시작${s.by ? ` · ${esc(shortName(s.by))}` : ''}</p>${actions}</section>`;
   }
 
@@ -135,7 +137,7 @@
     slots: {
       alert: runningBox,
       'feeding-tile': () => (running() || timerState() ? '' : `<div class="tile-actions">${startButton('feeding')}</div>`),
-      'sleep-tile': () => (running() || openSleep() ? '' : `<div class="tile-actions">${startButton('sleep')}</div>`),
+      'sleep-tile': () => (running() || openSleep(Somhouse.localDateTime(), true, babyRecords()) ? '' : `<div class="tile-actions">${startButton('sleep')}</div>`),
       'activity-tile': () => (running() ? '' : `<div class="tile-actions">${startButton('tummy', '터미타임 재기')}${startButton('play', '놀이 재기')}</div><p class="caption">버튼을 길게 눌러도 시간을 재요. 수면 시작·수유 기록도 똑같아요.</p>`),
     },
     async click(button) {
