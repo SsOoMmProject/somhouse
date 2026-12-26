@@ -15,7 +15,7 @@ function phone(server) {
   (server.stopwatchCalls ||= []).push(request);
   if (request.action === 'start') {
    if (settings.stopwatch) return {ok: false, status: 409, json: async () => ({error: '이미 재고 있는 스톱워치가 있어요.'})};
-   settings.stopwatch = {id: 'w' + server.stopwatchCalls.length, kind: request.kind, start: b.eval('Somhouse.localDateTime()') + ':00', by: request.by};
+   settings.stopwatch = {id: 'w' + server.stopwatchCalls.length, kind: request.kind, start: b.eval('Somhouse.localDateTime()') + ':' + String(new Date().getSeconds()).padStart(2, '0'), by: request.by};
   } else if (settings.stopwatch?.id === request.id) settings.stopwatch = null;
   return {ok: true, json: async () => ({data: clone(server.data), settings: clone(settings)})};
  };
@@ -43,20 +43,21 @@ test('holding tummy time starts a stopwatch whose time goes up, and finishing re
  const server = family(), b = phone(server);
  await b.login();
  let html = b.home();
- assert.match(html, /data-sw-kind="tummy" data-sw-save="tummy">🤸 터미타임<\/button><button type="button" class="plain small" data-sw-start="tummy"/);
+ assert.match(html, /data-activity="터미타임">🐢 터미타임<\/button>[\s\S]*data-sw-start="tummy" aria-label="터미타임 시간 재기">⏱ 터미타임 재기/, 'the activity tile keeps its own buttons and gets a ⏱ one');
+ assert.equal(html.match(/>🐢 터미타임<\/button>/g).length, 1, 'one tummy time button, not two');
  assert.match(html, /data-sw-start="sleep"/, 'the sleep tile has its own ⏱ button');
  assert.match(html, /data-sw-start="feeding"/, 'so has the feeding tile');
 
- await longPress(b, {swKind: 'tummy', swSave: 'tummy'});
+ await longPress(b, {activity: '터미타임'});
  assert.equal(server.settings.stopwatch.kind, 'tummy');
  assert.equal(server.settings.stopwatch.by, 'family1', 'who started it');
  // The click that follows the long press must not also save a tummy time at once.
- await b.click({swKind: 'tummy', swSave: 'tummy'});
- assert.equal(server.settings.features?.stopwatch, undefined);
+ await b.click({activity: '터미타임'});
+ assert.equal(server.data.records.length, 0);
 
  html = b.get('#content').innerHTML;
  const at = text => html.indexOf(text);
- assert.match(html, /🤸 터미타임 재는 중 <b data-sw-clock>0:0\d<\/b>/);
+ assert.match(html, /🐢 터미타임 재는 중 <b data-sw-clock>0:0\d<\/b>/);
  assert.match(html, /data-sw-stop="finish">끝내기[\s\S]*data-sw-stop="cancel">취소/);
  assert.ok(at('now-card') < at('data-sw-clock') && at('data-sw-clock') < at('data-add="feeding"'), 'shown near the top of home');
  assert.doesNotMatch(html, /data-sw-start=/, 'one stopwatch at a time');
@@ -66,19 +67,19 @@ test('holding tummy time starts a stopwatch whose time goes up, and finishing re
  assert.match(b.get('[data-sw-clock]').textContent, /^2:0\d$/, 'the time goes up without redrawing');
 
  await b.click({swStop: 'finish'});
- const saved = server.settings.features.stopwatch;
+ const saved = server.data.records;
  assert.equal(saved.length, 1);
- assert.equal(saved[0].kind, 'tummy');
- assert.equal(saved[0].minutes, 2);
- assert.ok(saved[0].end >= saved[0].start, 'start and end are both kept');
+ assert.deepEqual([saved[0].type, saved[0].category], ['activity', '터미타임']);
+ assert.ok(saved[0].end > saved[0].date, 'start and end are both kept');
+ assert.match(b.get('#content').innerHTML, /오늘 터미타임 [23]분 · 1회/, 'home adds it to the tummy time of today');
  assert.equal(server.settings.stopwatch, null);
  assert.doesNotMatch(b.get('#content').innerHTML, /재는 중/);
- assert.match(b.get('#toast').innerHTML, /🤸 터미타임 2분 저장했어요 \(\d\d:\d\d~\d\d:\d\d\)<\/span><button type="button" class="plain small" data-toast="0">되돌리기/);
+ assert.match(b.get('#toast').innerHTML, /🐢 터미타임 [23]분 저장했어요 \(\d\d:\d\d~\d\d:\d\d\)<\/span><button type="button" class="plain small" data-toast="0">되돌리기/);
 
  b.eval("recordDays=3;page='records';render()");
- assert.match(b.get('#content').innerHTML, /🤸 터미타임 2분 \(\d\d:\d\d~\d\d:\d\d\)/, 'it joins the day-by-day list');
+ assert.match(b.get('#content').innerHTML, /🐢 활동 · 터미타임 · \d\d:\d\d~\d\d:\d\d \([23]분\)/, 'it joins the day-by-day list');
  await b.click({toast: '0'});
- assert.equal(server.settings.features, undefined, 'undo removes it');
+ assert.equal(server.data.records.length, 0, 'undo removes it');
 });
 
 test('a stopwatch started on one phone shows on another family phone, which can finish it', async () => {
@@ -93,11 +94,12 @@ test('a stopwatch started on one phone shows on another family phone, which can 
 
  await two.eval('refreshShared(true)');
  let html = two.get('#content').innerHTML;
- assert.match(html, /🤸 터미타임 재는 중/, 'redrawn on the other phone with no record change');
+ assert.match(html, /🐢 터미타임 재는 중/, 'redrawn on the other phone with no record change');
  assert.match(html, /시작 · 엄마/);
  await two.click({swStop: 'finish'});
  assert.equal(server.settings.stopwatch, null);
- assert.equal(server.settings.features.stopwatch[0].kind, 'tummy');
+ assert.deepEqual(server.data.records.map(x => x.category), ['터미타임']);
+ assert.equal(two.eval(`Somhouse.sleepMinutes(${JSON.stringify(server.data.records[0])})`), 1, 'under a minute is kept as one minute');
 
  await one.eval('refreshShared(true)');
  html = one.get('#content').innerHTML;
@@ -106,23 +108,23 @@ test('a stopwatch started on one phone shows on another family phone, which can 
  // A phone that missed the stop and finishes again overwrites the same record instead of adding a second one.
  one.eval("shared.settings.stopwatch={id:'w1',kind:'tummy',start:Somhouse.localDateTime()+':00',by:'엄마'}");
  await one.click({swStop: 'finish'});
- assert.equal(server.settings.features.stopwatch.length, 1);
+ assert.equal(server.data.records.length, 1);
 });
 
 test('a short tap still saves at once, as before', async () => {
  const server = family(), b = phone(server);
  await b.login();
  b.home();
- const target = button({swKind: 'play', swSave: 'play'});
+ const target = button({activity: '놀이'});
  b.events.get('pointerdown')({target, button: 0, clientX: 10, clientY: 10});
  await wait(100);
  b.events.get('pointerup')({target});
  await wait(650);
  assert.equal(server.stopwatchCalls, undefined, 'lifting early is not a long press');
- await b.click({swKind: 'play', swSave: 'play'});
- const saved = server.settings.features.stopwatch;
+ await b.click({activity: '놀이'});
+ const saved = server.data.records;
  assert.equal(saved.length, 1);
- assert.equal(saved[0].kind, 'play');
+ assert.deepEqual([saved[0].type, saved[0].category], ['activity', '놀이']);
  assert.equal(saved[0].end, '');
  assert.match(b.get('#toast').innerHTML, /🧸 놀이 저장했어요/);
 
@@ -180,7 +182,7 @@ test('a timed sleep saves its start and wake time; cancel leaves no record', asy
  await b.click({swStart: 'play'});
  await b.click({swStop: 'cancel'});
  assert.equal(server.settings.stopwatch, null);
- assert.equal(server.settings.features, undefined);
+ assert.equal(server.data.records.some(x => x.type === 'activity'), false);
 });
 
 test('nothing is held or shown for a family the feature is not turned on for', async () => {

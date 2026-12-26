@@ -49,7 +49,7 @@ STATIC = {"index.html", "app.js", "ai-direct.js", "ai-help.js", "insights.js", "
 # Optional feature files; they may or may not exist in this checkout (see features.js).
 OPTIONAL_STATIC = re.compile(r"(?:features/[a-z0-9-]{1,40}\.js|sw\.js)")
 # Family-shared items of optional features, one row each so two phones cannot overwrite each other.
-FEATURE_STORES = ("profile", "privacy", "meds", "growth", "vaccines", "briefing", "quickshare", "pumping", "solids", "stopwatch")
+FEATURE_STORES = ("profile", "privacy", "meds", "growth", "vaccines", "briefing", "quickshare", "pumping", "solids")
 MAX_FEATURE_ITEMS = 3000
 MAX_FEATURE_ITEM = 4096
 ITERATIONS = 600_000
@@ -76,12 +76,15 @@ def validate_item(kind, item):
     required = {"records": ["id", "type", "date"], "schedule": ["id", "date", "title"],
                 "shopping": ["id", "title", "quantity"]}[kind]
     if kind == "records":
-        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper"):
+        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper", "activity"):
             raise Problem(400, "지원하지 않는 기록 종류입니다.")
         required += {"feeding": ["category", "amount"], "sleep": ["category"], "diaper": ["category"],
-                     "hospital": ["hospital", "reason"]}[item["type"]]
+                     "activity": ["category"], "hospital": ["hospital", "reason"]}[item["type"]]
         if item["type"] == "diaper" and item["category"] not in DIAPER_KINDS:
             raise Problem(400, "기저귀 종류는 소변·대변·둘 다 중에서 골라 주세요.")
+        if item["type"] == "activity" and (item.get("category") not in ACTIVITY_KINDS
+                                           or (item.get("end") and item.get("date") and item["end"] <= item["date"])):
+            raise Problem(400, "활동 종류는 놀이·터미타임·기타 중에서 고르고, 끝 시각은 시작보다 늦게 적어 주세요.")
         if item["type"] == "sleep" and (item["category"] not in SLEEP_KINDS
                                         or (item.get("end") and item["end"] <= item["date"])):
             raise Problem(400, "수면 종류와 깬 시각을 확인해 주세요.")
@@ -134,8 +137,11 @@ def fingerprint(kind, item):
 
 PARENTS = ("가족", "엄마", "아빠")
 DIAPER_KINDS = ("소변", "대변", "둘 다")
+ACTIVITY_KINDS = ("놀이", "터미타임", "기타")
+# Typed by hand only, so it is not one of the kinds voice input learns (calendar_records.FEEDING_KINDS).
+OTHER_FEEDING_KINDS = ("우유", "기타")
 TIMER_SIDES = ("좌", "우")
-STOPWATCH_KINDS = ("sleep", "play", "tummy", "feeding")
+STOPWATCH_KINDS = ("sleep", "play", "tummy", "other", "feeding")
 MAX_HANDOFF = 200
 
 
@@ -1266,10 +1272,10 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(forget, str) and 0 < len(forget) <= 20:
                         db.execute("DELETE FROM feeding_aliases WHERE word=?", (forget,))
                     elif (isinstance(item_id, str) and 0 < len(item_id) <= 200
-                            and category in (*FEEDING_KINDS, "기타", *SLEEP_KINDS)):
+                            and category in (*FEEDING_KINDS, *OTHER_FEEDING_KINDS, *SLEEP_KINDS)):
                         row = db.execute("SELECT body FROM items WHERE kind='records' AND id=?", (item_id,)).fetchone()
                         item = json.loads(row[0]) if row else {}
-                        allowed = SLEEP_KINDS if item.get("type") == "sleep" else (*FEEDING_KINDS, "기타")
+                        allowed = SLEEP_KINDS if item.get("type") == "sleep" else (*FEEDING_KINDS, *OTHER_FEEDING_KINDS)
                         if item.get("confirm") == "category" and category not in allowed:
                             raise Problem(400, "이 기록에 맞는 종류를 골라 주세요.")
                         if item.get("confirm") != "category":

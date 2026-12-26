@@ -25,6 +25,7 @@
     ask: {title: '기록에 물어보기', gate: 'none'},
     privacy: {title: '개인정보 동의·내 데이터', gate: 'none'},
     stopwatch: {title: '길게 눌러 시간 재기', gate: 'none'},
+    theme: {title: '어두운 화면 고르기', gate: 'none'},
     meds: {title: '투약·체온 기록', gate: 'privacy'},
     growth: {title: '성장 기록', gate: 'privacy'},
     vaccines: {title: '예방접종·검진 일정', gate: 'privacy'},

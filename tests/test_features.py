@@ -141,11 +141,13 @@ class FeatureItems(unittest.TestCase):
         self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "stop", "id": "x"}, self.login("guest", "guest-password-1"))[0], 403)
         self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "stop", "id": "x"})[0], 401)
 
-    def test_play_and_tummy_time_are_family_items_of_the_stopwatch(self):
+    def test_the_stopwatch_keeps_no_records_of_its_own(self):
         token = self.login()
-        item = {"id": "sw-1", "kind": "tummy", "start": "2026-11-20T10:00", "end": "2026-11-20T10:12", "minutes": 12, "by": "엄마"}
-        self.assertEqual(self.put(token, "stopwatch", item)[0], 200)
-        self.assertEqual(self.request("/api/data", token=self.login("family2", "test-password-2"))[1]["settings"]["features"]["stopwatch"], [item])
+        self.assertEqual(self.put(token, "stopwatch", {"id": "sw-1", "kind": "tummy"})[0], 400)
+        started = self.request("/api/stopwatch", "POST", {"action": "start", "kind": "other"}, token)
+        self.assertEqual((started[0], started[1]["settings"]["stopwatch"]["kind"]), (200, "other"))
+        record = {"id": "sw-1", "type": "activity", "category": "터미타임", "date": "2026-11-20T10:00", "end": "2026-11-20T10:12", "memo": "스톱워치"}
+        self.assertEqual(self.request("/api/items/records/sw-1", "PUT", record, token)[0], 200)
 
     def test_only_feature_files_are_served(self):
         status, body = self.request("/features.js")
@@ -153,6 +155,15 @@ class FeatureItems(unittest.TestCase):
         self.assertIn(b"SOMHOUSE_FEATURES", body)
         for path in ("/features/not-there.js", "/sw-other.js", "/features/../server.py", "/features/x.py", "/features/%2e%2e/server.py"):
             self.assertEqual(self.request(path)[0], 404, path)
+
+    def test_the_screen_choice_stays_on_each_phone(self):
+        status, body = self.request("/features/theme.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"localStorage", body)
+        self.assertNotIn("theme", server_module.FEATURE_STORES)
+        token = self.login()
+        self.assertEqual(self.put(token, "theme", {"id": "a", "value": "dark"})[0], 400)
+        self.assertNotIn("features", self.request("/api/data", token=token)[1]["settings"])
 
 
 class FamilySeparation(unittest.TestCase):
