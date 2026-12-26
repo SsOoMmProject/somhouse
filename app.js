@@ -428,7 +428,7 @@ async function alarmSwitch(kind,on){
  try{
   const result=await shared.request('/api/feeding-alarm','POST',{kind,enabled:on});
   if(shared.token!==token)return;
-  if(valid(result.data))data=result.data;
+  if(valid(result.data))data=known(result.data);
   if(result.settings)shared.settings={...shared.settings,...result.settings};
   if('google_status' in result){shared.sources=result.sources||shared.sources;shared.googleStatus=result.google_status||null;}
   message(on?`${name}을 켰어요. 알람 시각이 되면 Google 캘린더 알림이 와요.`:`${name}을 껐어요. 캘린더의 알람 일정도 곧 지워져요.`);
@@ -525,7 +525,7 @@ async function addChild(){
 }
 async function saveChildren(list,rename){
  if(busy)return false;busy=true;connectionView();
- try{const result=await shared.saveSettings(list,rename);data=result.data;message(`아기 이름을 저장했어요: ${children().join(', ')||'없음'}${result.moved?` · 일정 ${result.moved}개를 옮겼어요`:''}`);return true;}
+ try{const result=await shared.saveSettings(list,rename);data=known(result.data);message(`아기 이름을 저장했어요: ${children().join(', ')||'없음'}${result.moved?` · 일정 ${result.moved}개를 옮겼어요`:''}`);return true;}
  catch(error){alert(error.message);return false;}
  finally{busy=false;connectionView();}
 }

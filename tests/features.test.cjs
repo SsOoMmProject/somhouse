@@ -119,7 +119,8 @@ test('a phone that still shows an older page leaves out record types it does not
  assert.equal(b.eval('sharedReady'), true);
  assert.deepEqual(JSON.parse(b.eval('JSON.stringify(data.records.map(x=>x.id))')), ['a']);
  assert.equal(await b.eval(`changeItem('records',${JSON.stringify({...feeding, amount: '90ml'})})`), true);
- assert.deepEqual(server.data.records.map(x => x.id), ['a', 'z'], 'the new kind stays on the server');
+ assert.deepEqual(server.data.records.map(x => x.id).sort(), ['a', 'z'], 'the new kind stays on the server');
+ assert.equal(b.eval('data.records.length'), 1, 'and still does not reach the page after a save');
  for (const page of ['home', 'records', 'stats', 'schedule']) { b.eval(`page='${page}';render()`); assert.doesNotMatch(b.get('#content').innerHTML, /undefined/); }
  server.data.records.push({id: 'broken', type: 'feeding', date: '2026-11-20T11:00'});
  await b.eval('refreshShared(true)');
