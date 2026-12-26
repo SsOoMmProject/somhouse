@@ -108,9 +108,10 @@
         return `<button type="button" class="fx-sleep${x.open ? ' open' : ''}" style="top:${pct(x.at)}%;height:${height}%" ${editAttrs(x.id, text)}><span>${esc(x.before ? '00:00' : hm(x.at))}</span></button>`;
       }
       const at = placed.get(x), moved = at !== x.at ? ' moved' : '';
-      const label = `${hm(x.at)}${x.kind === 'feed' && x.amount ? ' ' + x.amount : ['diaper', 'activity'].includes(x.kind) ? ' ' + (x.category || '') : ''}`;
+      // A lane is about 60px on a phone: no 'ml' (the lane says feeding), and a longer word ends in … after the time.
+      const label = `${hm(x.at)}${x.kind === 'feed' && x.amount ? ' ' + x.amount.replace(/\s*ml$/i, '') : ['diaper', 'activity'].includes(x.kind) ? ' ' + (x.category || '') : ''}`;
       if (x.kind === 'other') return `<button type="button" class="fx-mark fx-other${moved}" style="top:${pct(at)}%" data-page="${esc(x.page)}" title="${esc(text)}" aria-label="${esc(text)}">${esc(hm(x.at))}</button>`;
-      return `<button type="button" class="fx-mark fx-${x.kind}${moved}" style="top:${pct(at)}%" ${editAttrs(x.id, text)}>${esc(label.trim())}</button>`;
+      return `<button type="button" class="fx-mark fx-${x.kind}${moved}" style="top:${pct(at)}%" ${editAttrs(x.id, text)}><span>${esc(label.trim())}</span></button>`;
     }).join('');
     const hours = Array.from({length: 9}, (_, i) => i * 3).map(h => `<span class="fx-hour" style="top:${(h / 24 * 100).toFixed(2)}%">${h}시</span>`).join('');
     const nowLine = day === latest ? `<span class="fx-now" style="top:${pct(S.sleepMinutes({date: day + 'T00:00', end: current}) ?? 0)}%" aria-hidden="true"></span>` : '';
@@ -162,7 +163,7 @@
 .fx-sleep{left:2%;width:22%;background:var(--chart-sleep);border-radius:6px;color:#fff;font-size:11px;text-align:left;overflow:hidden}.fx-sleep span{display:block;padding:2px 4px}
 .fx-day .fx-sleep{min-height:22px}
 .fx-sleep.open{background:repeating-linear-gradient(45deg,var(--chart-sleep) 0 4px,var(--chart-sleep-soft) 4px 8px)}
-.fx-mark{height:22px;margin-top:-11px;max-width:23%;box-sizing:border-box;padding:0 6px!important;border-radius:11px;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:1}
+.fx-mark{height:22px;margin-top:-11px;max-width:23%;box-sizing:border-box;padding:0 5px!important;border-radius:11px;color:#fff;font-size:11px;z-index:1}.fx-mark span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .fx-mark.moved{box-shadow:-3px 0 0 var(--track-line)}
 .fx-feed{left:26%;background:var(--chart-feed)}.fx-diaper{left:51%;background:var(--chart-diaper)}.fx-activity{left:76%;background:var(--chart-activity)}.fx-other{left:76%;background:#6f8f7a}
 .fx-now{position:absolute;left:0;right:0;border-top:2px solid #c9503c;z-index:2;pointer-events:none}
