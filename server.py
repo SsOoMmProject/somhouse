@@ -502,8 +502,6 @@ class FamilyServer(ThreadingHTTPServer):
     def family_for(self, token):
         """The family a session token opens. Unknown or removed families need a new sign-in."""
         family = family_of_token(token)
-        if family is None:
-            raise Problem(401, "로그인이 필요합니다. 다시 로그인해 주세요.")
         if family != HOME:
             with self.store.lock, self.store.connect() as db:
                 if not self.registry.exists(db, family):
