@@ -31,11 +31,13 @@ function startedAgo(b, seconds) {
  b.eval(`shared.settings.stopwatch.start=${JSON.stringify(stamp)}`);
 }
 const button = dataset => ({dataset, closest() { return this; }});
-async function longPress(b, dataset) {
+async function longPress(b, dataset, held = 0) {
  const target = button(dataset);
  b.events.get('pointerdown')({target, button: 0, clientX: 10, clientY: 10});
  await wait(700);
  for (let i = 0; i < 5; i++) await b.settle();
+ if (held) await wait(held);
+ b.events.get('pointerup')({target});
  return target;
 }
 
@@ -105,10 +107,12 @@ test('a stopwatch started on one phone shows on another family phone, which can 
  html = one.get('#content').innerHTML;
  assert.doesNotMatch(html, /재는 중/);
  assert.match(html, /data-sw-start="tummy"/);
- // A phone that missed the stop and finishes again overwrites the same record instead of adding a second one.
- one.eval("shared.settings.stopwatch={id:'w1',kind:'tummy',start:Somhouse.localDateTime()+':00',by:'엄마'}");
+ // A phone that missed the stop, and the undo after it, must not bring the record back.
+ server.data.records.length = 0;
+ one.eval("shared.settings={...shared.settings,stopwatch:{id:'w1',kind:'tummy',start:Somhouse.localDateTime()+':00',by:'엄마'}}");
  await one.click({swStop: 'finish'});
- assert.equal(server.data.records.length, 1);
+ assert.equal(server.data.records.length, 0);
+ assert.match(one.get('#connection-status').textContent, /이미 다른 휴대폰에서 끝냈거나 취소했어요/);
 });
 
 test('a short tap still saves at once, as before', async () => {
@@ -146,7 +150,7 @@ test('holding the feeding button times a feeding; finishing saves it as a record
  server.data.records.push({id: 'nap', type: 'sleep', date: b.eval('Somhouse.localDateTime(new Date(Date.now()-7200000))'), end: '', category: '낮잠', memo: ''});
  await b.login();
  b.home();
- await longPress(b, {add: 'feeding'});
+ await longPress(b, {add: 'feeding'}, 1700);
  assert.equal(server.settings.stopwatch.kind, 'feeding');
  await b.click({add: 'feeding'});
  assert.equal(b.get('#dialog').open, false, 'the click after a long press does not open the form');

@@ -37,15 +37,18 @@
   // Long press: a timer from pointerdown; lifting, scrolling or moving the finger away cancels it.
   let hold = null, swallowUntil = 0;
   function cancelHold() { if (hold) { clearTimeout(hold.timer); hold = null; } }
+  // However long the finger stays down, the click to ignore comes just after it lifts.
+  function lift() { cancelHold(); if (swallowUntil === Infinity) swallowUntil = Date.now() + 1000; }
   function down(event) {
     cancelHold();
+    swallowUntil = 0;
     if (event.button > 0) return;
     const button = event.target?.closest?.(PRESSABLE), kind = button && kindOf(button);
     if (!kind || !ready() || running()) return;
     hold = {x: event.clientX || 0, y: event.clientY || 0, timer: setTimeout(() => {
       hold = null;
       // The finger lifting after a long press may still send a click; that click must not also save at once.
-      swallowUntil = Date.now() + 1500;
+      swallowUntil = Infinity;
       try { if (typeof navigator !== 'undefined') navigator.vibrate?.(30); } catch {}
       start(kind);
     }, HOLD)};
@@ -74,6 +77,9 @@
   async function finish() {
     const s = running();
     if (!s) return;
+    // Another phone may have finished or undone it since this one last looked; do not write that record again.
+    await refreshShared(true);
+    if (running()?.id !== s.id) { message('이미 다른 휴대폰에서 끝냈거나 취소했어요.'); render(); return; }
     const from = s.start.slice(0, 16), end = Somhouse.localDateTime(), span = `${from.slice(11)}~${end.slice(11)}`;
     // The record id comes from the stopwatch, so a second phone finishing at the same moment overwrites, not duplicates.
     const id = 'sw-' + s.id, minutes = Math.max(1, Math.round(elapsed(s) / 60));
@@ -115,8 +121,8 @@
         + '.sw-box{margin:0 0 14px}');
       document.addEventListener('pointerdown', down, {passive: true});
       document.addEventListener('pointermove', move, {passive: true});
-      document.addEventListener('pointerup', cancelHold);
-      document.addEventListener('pointercancel', cancelHold);
+      document.addEventListener('pointerup', lift);
+      document.addEventListener('pointercancel', lift);
       // Stops the phone's long-press menu from opening over the button.
       document.addEventListener('contextmenu', event => { if (on() && page === 'home' && event.target?.closest?.(PRESSABLE)) event.preventDefault?.(); });
       // The running time ticks every second without redrawing the page.
