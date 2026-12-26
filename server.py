@@ -177,6 +177,16 @@ def valid_children(value):
     return names
 
 
+def check_child(db, kind, item):
+    """A record's baby must be a registered name, or empty (which counts as the first baby)."""
+    if kind != "records" or not item.get("child"):
+        return item
+    row = db.execute("SELECT value FROM family_settings WHERE key='children'").fetchone()
+    if item["child"] not in (json.loads(row[0]) if row else []):
+        raise Problem(400, "등록된 아기 이름을 골라 주세요.")
+    return item
+
+
 def password_text(value):
     if not isinstance(value, str) or not 0 < len(value) <= MAX_PASSWORD_LENGTH:
         return False
@@ -977,15 +987,19 @@ class Handler(BaseHTTPRequestHandler):
         """
         body = self.body(4096)
         action, timer, now = body.get("action"), store.settings(db)["timer"], local_now()
+        # The baby is sent with the request so the feeding is saved for them in this one transaction.
+        child = check_child(db, "records", {"child": body.get("child") or ""})["child"]
         saved = None
         if action == "start":
             if timer:
                 raise Problem(409, "이미 직수 타이머가 돌고 있어요. 화면을 새로고침해 주세요.")
             side = body.get("side") if body.get("side") in TIMER_SIDES else TIMER_SIDES[0]
             timer = {"segments": [{"side": side, "start": now}], "by": username}
-            # Nursing means the baby is awake: the open sleep ends when the timer starts (cancel reopens it).
+            if child:
+                timer["child"] = child
+            # Nursing means the baby is awake: that baby's open sleep ends when the timer starts (cancel reopens it).
             store.snapshot(db)
-            woke = end_open_sleep(db, now[:16])
+            woke = end_open_sleep(db, now[:16], child)
             if woke:
                 timer["woke"] = {"id": woke["id"], "end": woke["end"]}
                 self.queue_change(db, google, keep, woke)
@@ -999,6 +1013,11 @@ class Handler(BaseHTTPRequestHandler):
                                           "start": now})
             elif action == "finish":
                 saved = timer_feeding(timer, now)
+                # The baby it was started for wins; a timer from before babies were told apart takes the finisher's.
+                row = db.execute("SELECT value FROM family_settings WHERE key='children'").fetchone()
+                owner = timer.get("child") or child
+                if owner and owner in (json.loads(row[0]) if row else []):
+                    saved["child"] = owner
                 self.save_item(db, store, google, keep, "records", saved)
                 timer = None
             else:
@@ -1269,7 +1288,7 @@ class Handler(BaseHTTPRequestHandler):
                         if kind not in KINDS or not isinstance(body.get("item"), dict):
                             raise Problem(400, "올바른 기록이 아닙니다.")
                         # The server assigns the ID that automatic import would have used.
-                        item = validate_item(kind, {**body["item"], "id": "review"})
+                        item = check_child(db, kind, validate_item(kind, {**body["item"], "id": "review"}))
                     try:
                         google.resolve_review(db, key, action, kind, item)
                     except LookupError:
@@ -1283,7 +1302,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not item_id or len(item_id) > 200:
                         raise Problem(400, "기록 ID를 확인해 주세요.")
                     if self.command == "PUT":
-                        item = validate_item(kind, self.body())
+                        item = check_child(db, kind, validate_item(kind, self.body()))
                         if item["id"] != item_id:
                             raise Problem(400, "기록 ID가 일치하지 않습니다.")
                         self.save_item(db, store, google, keep, kind, item)

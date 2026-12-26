@@ -81,7 +81,7 @@ function amountTrend(now=new Date()){
  const today=Somhouse.localDateTime(now).slice(0,10),current=Somhouse.localDateTime(now);
  return [0,1,2,3].map(w=>{
   const to=Somhouse.addDays(today,-7*w),from=Somhouse.addDays(to,-6);
-  const feeds=data.records.filter(x=>x.type==='feeding'&&x.date<=current&&x.date.slice(0,10)>=from&&x.date.slice(0,10)<=to);
+  const feeds=babyRecords().filter(x=>x.type==='feeding'&&x.date<=current&&x.date.slice(0,10)>=from&&x.date.slice(0,10)<=to);
   const ml=feeds.map(x=>Somhouse.feedingVolume(x.amount)).filter(v=>v!==null),min=feeds.map(x=>Somhouse.feedingMinutes(x.amount)).filter(v=>v!==null);
   const avg=list=>list.length?Math.round(list.reduce((a,b)=>a+b,0)/list.length):null;
   return {from,to,ml:avg(ml),mlCount:ml.length,minutes:avg(min),minuteCount:min.length};

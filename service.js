@@ -190,6 +190,16 @@
     while (cells.length % 7) cells.push(null);
     return cells;
   }
+  // Whose record this is. Records from before babies were told apart (or naming a baby no longer registered)
+  // belong to the first baby, so nothing disappears.
+  function childOf(item, names = []) {
+    return item && names.includes(item.child) ? item.child : names[0] || '';
+  }
+  // One baby's records, run before the summaries above. With fewer than two babies every record is shown.
+  function forChild(records, child, names = []) {
+    if (!Array.isArray(names) || names.length < 2 || !names.includes(child)) return records;
+    return records.filter(x => childOf(x, names) === child);
+  }
   function filter(items, options = {}) {
     const query = (options.query || '').trim().toLocaleLowerCase();
     return items.filter(x => (!query || Object.values(x).some(v => String(v).toLocaleLowerCase().includes(query)))
@@ -198,7 +208,7 @@
       && (!options.to || (x.date || '').slice(0,10) <= options.to)
       && (!options.status || (x.done === 'yes' ? 'done' : 'pending') === options.status));
   }
-  const api = { localDateTime, summary, dailyFeeding, sleepDay, diaperDay, lastPoo, feedingVolume, feedingMinutes, sleepMinutes, duration, hasFeedingUnit, recentFeedings, rangeSummary, daySegments, nextFeeding, periodSummaries, monthGrid, weekStart, addDays, filter };
+  const api = { localDateTime, summary, dailyFeeding, sleepDay, diaperDay, lastPoo, feedingVolume, feedingMinutes, sleepMinutes, duration, hasFeedingUnit, recentFeedings, rangeSummary, daySegments, nextFeeding, periodSummaries, monthGrid, weekStart, addDays, childOf, forChild, filter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Somhouse = api;
 })(typeof window !== 'undefined' ? window : this);
