@@ -94,6 +94,17 @@ test('일과표 shows today in time order, the arrow goes to yesterday, and a ma
  assert.match(html(), new RegExp(`<h2>${label(today)}</h2>`));
 });
 
+test('일과표 shows activities too, in the last lane, and their end time in the list', async () => {
+ const {b, yesterday: day, click, html} = await setup();
+ b.server.data.records = [{id: 'tt', type: 'activity', date: day + 'T10:00', end: day + 'T10:12', category: '터미타임', memo: ''}, {id: 'pl', type: 'activity', date: day + 'T10:05', end: '', category: '놀이', memo: ''}];
+ await b.eval('refreshShared(true)');
+ await click({fxPatternTab: 'day'});
+ await click({fxPatternDay: day});
+ assert.match(html(), /class="fx-mark fx-activity" style="top:41\.67%" data-action="edit" data-key="records" data-id="tt"/);
+ assert.match(html(), /class="fx-mark fx-activity moved"[^>]*data-id="pl"/, 'close marks are kept apart');
+ assert.match(html(), /🧸 터미타임 10:00~10:12<\/button>[\s\S]*🧸 놀이 10:05<\/button>/);
+});
+
 test('일과표 keeps close marks apart and inside the day, so each one can still be tapped', async () => {
  const {html, click, yesterday} = await setup(day => [feed('n1', day + 'T20:00'), feed('n2', day + 'T20:10'),
   {id: 'z1', type: 'diaper', date: day + 'T23:50', category: '소변·대변', memo: ''}, {id: 'z2', type: 'diaper', date: day + 'T23:55', category: '소변', memo: ''}]);

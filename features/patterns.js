@@ -40,7 +40,7 @@
     }
     return byDay(gaps, days, current.slice(0, 10));
   }
-  // One day in time order: sleeps (split at midnight), feedings, diapers and other features' records.
+  // One day in time order: sleeps (split at midnight), feedings, diapers, activities and other features' records.
   function dayEntries(records, day, extra = [], now = new Date()) {
     const s = S.daySegments(records, day, now), start = day + 'T00:00', current = S.localDateTime(now);
     const started = id => records.find(x => x.id === id)?.date || start;
@@ -48,10 +48,11 @@
       ...s.sleeps.map(x => ({kind: 'sleep', id: x.id, at: x.from, to: x.to, open: x.open, before: started(x.id) < start, category: x.category})),
       ...s.feedings.map(x => ({kind: 'feed', id: x.id, at: x.at, category: x.category, amount: x.amount})),
       ...s.diapers.map(x => ({kind: 'diaper', id: x.id, at: x.at, category: x.category})),
+      ...s.activities.map(x => ({kind: 'activity', id: x.id, at: x.at, category: x.category, end: records.find(r => r.id === x.id)?.end || ''})),
       ...extra.filter(x => x && typeof x.date === 'string' && x.date.slice(0, 10) === day && x.date <= current)
         .map(x => ({kind: 'other', at: S.sleepMinutes({date: start, end: x.date}) ?? 0, text: String(x.text || ''), page: String(x.page || '')})),
     ];
-    const order = {sleep: 0, feed: 1, diaper: 2, other: 3};
+    const order = {sleep: 0, feed: 1, diaper: 2, activity: 3, other: 4};
     return list.sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind]);
   }
 
@@ -76,11 +77,12 @@
   const weekday = day => WEEK[new Date(day + 'T12:00').getDay()];
   const shortDay = day => day === today() ? '오늘' : day === S.addDays(today(), -1) ? '어제' : `${Number(day.slice(5, 7))}/${Number(day.slice(8))} ${weekday(day)}`;
   const editAttrs = (id, text) => `data-action="edit" data-key="records" data-id="${esc(id)}" title="${esc(text)}" aria-label="${esc(text)}"`;
-  const icon = {sleep: '😴', feed: '🍼', diaper: '🧷', other: '📝'};
+  const icon = {sleep: '😴', feed: '🍼', diaper: '🧷', activity: '🧸', other: '📝'};
   function describe(x) {
     if (x.kind === 'sleep') return `${x.category || '수면'} ${x.before ? '전날부터' : hm(x.at)}~${x.open ? '자는 중' : x.to >= 1440 ? '다음 날' : hm(x.to)}`;
     if (x.kind === 'feed') return `수유 ${hm(x.at)} ${[x.category, x.amount].filter(Boolean).join(' ')}`;
     if (x.kind === 'diaper') return `기저귀 ${hm(x.at)} ${x.category || ''}`.trim();
+    if (x.kind === 'activity') return `${x.category || '활동'} ${hm(x.at)}${x.end ? '~' + x.end.slice(11) : ''}`;
     return `${hm(x.at)} ${x.text}`;
   }
 
@@ -94,8 +96,9 @@
     const day = DAY_RE.test(ui.day) && ui.day < latest ? ui.day : latest;
     const entries = dayEntries(host.records(), day, host.timeline(), now);
     const placed = new Map();
-    for (const kind of ['feed', 'diaper', 'other']) {
-      const lane = entries.filter(x => x.kind === kind);
+    // Activities share the last lane with the other features' records.
+    for (const kinds of [['feed'], ['diaper'], ['activity', 'other']]) {
+      const lane = entries.filter(x => kinds.includes(x.kind));
       spread(lane).forEach((at, i) => placed.set(lane[i], at));
     }
     const marks = entries.map(x => {
@@ -105,7 +108,7 @@
         return `<button type="button" class="fx-sleep${x.open ? ' open' : ''}" style="top:${pct(x.at)}%;height:${height}%" ${editAttrs(x.id, text)}><span>${esc(x.before ? '00:00' : hm(x.at))}</span></button>`;
       }
       const at = placed.get(x), moved = at !== x.at ? ' moved' : '';
-      const label = `${hm(x.at)}${x.kind === 'feed' && x.amount ? ' ' + x.amount : x.kind === 'diaper' ? ' ' + (x.category || '') : ''}`;
+      const label = `${hm(x.at)}${x.kind === 'feed' && x.amount ? ' ' + x.amount : ['diaper', 'activity'].includes(x.kind) ? ' ' + (x.category || '') : ''}`;
       if (x.kind === 'other') return `<button type="button" class="fx-mark fx-other${moved}" style="top:${pct(at)}%" data-page="${esc(x.page)}" title="${esc(text)}" aria-label="${esc(text)}">${esc(hm(x.at))}</button>`;
       return `<button type="button" class="fx-mark fx-${x.kind}${moved}" style="top:${pct(at)}%" ${editAttrs(x.id, text)}>${esc(label.trim())}</button>`;
     }).join('');
@@ -118,8 +121,8 @@
     const nav = `<div class="cal-nav fx-pt-nav"><button type="button" class="plain" data-fx-pattern-day="${prev}" aria-label="이전 날">‹</button><h2>${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일 (${weekday(day)})</h2>`
       + `<button type="button" class="plain" data-fx-pattern-day="${day < latest ? next : day}" aria-label="다음 날"${day < latest ? '' : ' disabled'}>›</button></div>`;
     const back = day < latest ? `<button type="button" class="plain small" data-fx-pattern-day="${latest}">오늘로</button>` : '';
-    return `<section class="card pattern fx-pt-day" aria-label="일과표">${nav}${back}<p class="caption"><span class="lg sleep"></span>수면 <span class="lg feed"></span>수유 <span class="lg diaper"></span>기저귀 · 표시를 누르면 그 기록을 고칠 수 있어요. 시각이 가까운 기록은 조금 아래로 비켜 그려요.</p>`
-      + `<div class="fx-lanes" aria-hidden="true"><span>수면</span><span>수유</span><span>기저귀</span><span>기타</span></div>`
+    return `<section class="card pattern fx-pt-day" aria-label="일과표">${nav}${back}<p class="caption"><span class="lg sleep"></span>수면 <span class="lg feed"></span>수유 <span class="lg diaper"></span>기저귀 <span class="lg activity"></span>놀이·터미타임 · 표시를 누르면 그 기록을 고칠 수 있어요. 시각이 가까운 기록은 조금 아래로 비켜 그려요.</p>`
+      + `<div class="fx-lanes" aria-hidden="true"><span>수면</span><span>수유</span><span>기저귀</span><span>활동·기타</span></div>`
       + `<div class="fx-day"><div class="fx-area">${hours}${nowLine}${marks}</div></div>`
       + `<h3>시각 순서</h3>${lines ? `<ol class="fx-lines">${lines}</ol>` : '<p class="empty">이 날의 기록이 없어요.</p>'}</section>`;
   }
@@ -151,23 +154,23 @@
 
   const CSS = `.fx-pt-tabs{margin:4px 0 8px}.fx-pt-tabs button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-2px}
 .fx-pt-nav h2{margin:0}.fx-pt-nav button[disabled]{opacity:.3}
-.fx-lanes{display:flex;margin:6px 0 0 44px;font-size:12px;color:#89928b}.fx-lanes span{flex:1}
+.fx-lanes{display:flex;margin:6px 0 0 44px;font-size:12px;color:var(--muted)}.fx-lanes span{flex:1}
 .fx-day{padding:12px 0;margin:4px 0 14px 44px}
-.fx-area{position:relative;height:864px;background:repeating-linear-gradient(180deg,#f8f6f0 0 35px,#e2ded3 35px 36px);border-radius:8px}
-.fx-hour{position:absolute;left:-44px;width:38px;text-align:right;font-size:11px;color:#89928b;transform:translateY(-50%)}
+.fx-area{position:relative;height:864px;background:repeating-linear-gradient(180deg,var(--track) 0 35px,var(--track-line) 35px 36px);border-radius:8px}
+.fx-hour{position:absolute;left:-44px;width:38px;text-align:right;font-size:11px;color:var(--muted);transform:translateY(-50%)}
 .fx-day button{position:absolute;min-height:0;border:0;cursor:pointer;padding:0}
-.fx-sleep{left:2%;width:22%;background:#7c9cc4;border-radius:6px;color:#fff;font-size:11px;text-align:left;overflow:hidden}.fx-sleep span{display:block;padding:2px 4px}
+.fx-sleep{left:2%;width:22%;background:var(--chart-sleep);border-radius:6px;color:#fff;font-size:11px;text-align:left;overflow:hidden}.fx-sleep span{display:block;padding:2px 4px}
 .fx-day .fx-sleep{min-height:22px}
-.fx-sleep.open{background:repeating-linear-gradient(45deg,#7c9cc4 0 4px,#a9bfdc 4px 8px)}
+.fx-sleep.open{background:repeating-linear-gradient(45deg,var(--chart-sleep) 0 4px,var(--chart-sleep-soft) 4px 8px)}
 .fx-mark{height:22px;margin-top:-11px;max-width:23%;box-sizing:border-box;padding:0 6px!important;border-radius:11px;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:1}
-.fx-mark.moved{box-shadow:-3px 0 0 #c9c3b5}
-.fx-feed{left:26%;background:#d98b3a}.fx-diaper{left:51%;background:#8a6b4f}.fx-other{left:76%;background:#6f8f7a}
+.fx-mark.moved{box-shadow:-3px 0 0 var(--track-line)}
+.fx-feed{left:26%;background:var(--chart-feed)}.fx-diaper{left:51%;background:var(--chart-diaper)}.fx-activity{left:76%;background:var(--chart-activity)}.fx-other{left:76%;background:#6f8f7a}
 .fx-now{position:absolute;left:0;right:0;border-top:2px solid #c9503c;z-index:2;pointer-events:none}
 .fx-lines{list-style:none;padding:0;margin:0}.fx-line{width:100%;text-align:left;min-height:44px}
-.fx-gap-row .fx-gap-track{position:relative;flex:1;min-width:0;height:64px;display:flex;align-items:stretch;gap:3px;padding:0 2px;overflow-x:auto;overflow-y:hidden;background:repeating-linear-gradient(0deg,#f3f1ea 0 calc(25% - 1px),#e2ded3 calc(25% - 1px) 25%);border-radius:6px}
+.fx-gap-row .fx-gap-track{position:relative;flex:1;min-width:0;height:64px;display:flex;align-items:stretch;gap:3px;padding:0 2px;overflow-x:auto;overflow-y:hidden;background:repeating-linear-gradient(0deg,var(--track) 0 calc(25% - 1px),var(--track-line) calc(25% - 1px) 25%);border-radius:6px}
 .fx-gap{flex:1 0 16px;max-width:28px;height:100%;min-height:0;padding:0;border:0;background:transparent;cursor:pointer;display:flex;align-items:flex-end}
-.fx-gap span{display:block;width:100%;border-radius:3px 3px 0 0}.fx-gap.feed span{background:#d98b3a}.fx-gap.wake span{background:#7c9cc4}
-.fx-gap-avg{width:76px;flex:none;font-size:12px;color:#4f5b53;text-align:right}`;
+.fx-gap span{display:block;width:100%;border-radius:3px 3px 0 0}.fx-gap.feed span{background:var(--chart-feed)}.fx-gap.wake span{background:var(--chart-sleep)}
+.fx-gap-avg{width:76px;flex:none;font-size:12px;color:var(--text-body);text-align:right}`;
 
   host.register({
     id: 'patterns',

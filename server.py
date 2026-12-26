@@ -76,12 +76,15 @@ def validate_item(kind, item):
     required = {"records": ["id", "type", "date"], "schedule": ["id", "date", "title"],
                 "shopping": ["id", "title", "quantity"]}[kind]
     if kind == "records":
-        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper"):
+        if item.get("type") not in ("feeding", "hospital", "sleep", "diaper", "activity"):
             raise Problem(400, "지원하지 않는 기록 종류입니다.")
         required += {"feeding": ["category", "amount"], "sleep": ["category"], "diaper": ["category"],
-                     "hospital": ["hospital", "reason"]}[item["type"]]
+                     "activity": ["category"], "hospital": ["hospital", "reason"]}[item["type"]]
         if item["type"] == "diaper" and item["category"] not in DIAPER_KINDS:
             raise Problem(400, "기저귀 종류는 소변·대변·둘 다 중에서 골라 주세요.")
+        if item["type"] == "activity" and (item.get("category") not in ACTIVITY_KINDS
+                                           or (item.get("end") and item.get("date") and item["end"] <= item["date"])):
+            raise Problem(400, "활동 종류는 놀이·터미타임·기타 중에서 고르고, 끝 시각은 시작보다 늦게 적어 주세요.")
         if item["type"] == "sleep" and (item["category"] not in SLEEP_KINDS
                                         or (item.get("end") and item["end"] <= item["date"])):
             raise Problem(400, "수면 종류와 깬 시각을 확인해 주세요.")
@@ -134,7 +137,11 @@ def fingerprint(kind, item):
 
 PARENTS = ("가족", "엄마", "아빠")
 DIAPER_KINDS = ("소변", "대변", "둘 다")
+ACTIVITY_KINDS = ("놀이", "터미타임", "기타")
+# Typed by hand only, so it is not one of the kinds voice input learns (calendar_records.FEEDING_KINDS).
+OTHER_FEEDING_KINDS = ("우유", "기타")
 TIMER_SIDES = ("좌", "우")
+STOPWATCH_KINDS = ("sleep", "play", "tummy", "other", "feeding")
 MAX_HANDOFF = 200
 
 
@@ -237,13 +244,14 @@ class Store:
     @staticmethod
     def settings(db):
         values = {key: json.loads(value) for key, value in db.execute(
-            "SELECT key,value FROM family_settings WHERE key IN ('children','handoff','timer','feeding_alarm','nap_alarm','diaper_stock','stock')")}
+            "SELECT key,value FROM family_settings WHERE key IN ('children','handoff','timer','stopwatch','feeding_alarm','nap_alarm','diaper_stock','stock')")}
         # A diaper stock set up before the stock list shows as its 기저귀 item until the list is first changed.
         legacy, stock = values.get("diaper_stock"), values.get("stock")
         if stock is None and isinstance(legacy, dict) and isinstance(legacy.get("count"), int):
             stock = [{"id": "diaper", "name": STOCK_ITEM, "unit": "개", "count": legacy["count"], "at": legacy.get("at", ""),
                       "alertDays": legacy.get("alertDays", 3), "low": 0}]
         result = {"children": values.get("children", []), "handoff": values.get("handoff"), "timer": values.get("timer"),
+                  "stopwatch": values.get("stopwatch"),
                   "feedingAlarm": bool((values.get("feeding_alarm") or {}).get("enabled")),
                   "napAlarm": bool((values.get("nap_alarm") or {}).get("enabled")),
                   "stock": stock or []}
@@ -1019,6 +1027,32 @@ class Handler(BaseHTTPRequestHandler):
             result["woke"] = timer["woke"]
         return result
 
+    def stopwatch_request(self, db, store, username):
+        """One running stopwatch for the family (sleep, play, tummy time or a feeding), seen and stopped from any phone.
+
+        Only what runs, since when and who started it are kept; the phone that finishes saves the record itself,
+        under an id made from this one, so two phones finishing together leave a single record.
+        """
+        body = self.body(2048)
+        action, current = body.get("action"), store.settings(db)["stopwatch"]
+        if action == "start":
+            if current:
+                raise Problem(409, "이미 재고 있는 스톱워치가 있어요. 화면을 새로고침해 주세요.")
+            if body.get("kind") not in STOPWATCH_KINDS:
+                raise Problem(400, "잴 기록 종류를 확인해 주세요.")
+            # Two parents often share one account, so the phone may say who is holding it.
+            by = body.get("by")
+            by = " ".join(by.split())[:10] if isinstance(by, str) and by.strip() else username
+            current = {"id": secrets.token_hex(8), "kind": body["kind"], "start": local_now(), "by": by}
+        elif action == "stop":
+            # A phone that missed another phone's stop must not end a newer stopwatch.
+            if current and body.get("id") == current.get("id"):
+                current = None
+        else:
+            raise Problem(400, "스톱워치 동작을 확인해 주세요.")
+        store.put_setting(db, "stopwatch", current)
+        return {"data": store.state(db), "settings": store.settings(db)}
+
     def family_request(self, family, username):
         """Who is in this family: list members, pre-register an address, invite by link, remove or leave."""
         if username == GUEST:
@@ -1207,6 +1241,8 @@ class Handler(BaseHTTPRequestHandler):
                         result["google_status"] = google.status(db)
                 elif path == "/api/timer" and self.command == "POST":
                     result = self.timer_request(db, store, google, keep, username)
+                elif path == "/api/stopwatch" and self.command == "POST":
+                    result = self.stopwatch_request(db, store, username)
                 elif path == "/api/feature-data" and self.command == "POST":
                     result = self.feature_request(db, store)
                 elif path == "/api/merge" and self.command == "POST":
@@ -1236,10 +1272,10 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(forget, str) and 0 < len(forget) <= 20:
                         db.execute("DELETE FROM feeding_aliases WHERE word=?", (forget,))
                     elif (isinstance(item_id, str) and 0 < len(item_id) <= 200
-                            and category in (*FEEDING_KINDS, "기타", *SLEEP_KINDS)):
+                            and category in (*FEEDING_KINDS, *OTHER_FEEDING_KINDS, *SLEEP_KINDS)):
                         row = db.execute("SELECT body FROM items WHERE kind='records' AND id=?", (item_id,)).fetchone()
                         item = json.loads(row[0]) if row else {}
-                        allowed = SLEEP_KINDS if item.get("type") == "sleep" else (*FEEDING_KINDS, "기타")
+                        allowed = SLEEP_KINDS if item.get("type") == "sleep" else (*FEEDING_KINDS, *OTHER_FEEDING_KINDS)
                         if item.get("confirm") == "category" and category not in allowed:
                             raise Problem(400, "이 기록에 맞는 종류를 골라 주세요.")
                         if item.get("confirm") != "category":
