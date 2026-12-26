@@ -559,14 +559,16 @@ test('sleep records are entered, confirmed, totalled and shown on the calendar',
  assert.match(b.get('#content').innerHTML,/<option value="sleep" >수면<\/option>/);
 });
 
-test('one record of an unknown type still blocks a broken payload, but every known type loads',async()=>{
+test('a record of a newer type is let through to be left out, a broken record of a known type still blocks the payload',async()=>{
  const server=family();
  server.data.records.push({id:'s',type:'sleep',date:'2026-11-17T13:00',end:'',category:'낮잠',memo:''},
   {id:'f',type:'feeding',date:'2026-11-17T09:00',category:'분유',amount:'100ml',memo:''},
   {id:'h',type:'hospital',date:'2026-11-17T10:00',hospital:'솜소아과',reason:'접종',memo:''});
  const b=browser({server});await b.login();
  assert.equal(b.eval('sharedReady'),true);assert.equal(b.eval('data.records.length'),3);
- assert.equal(b.eval("valid({records:[{id:'x',type:'nap',date:'d'}],schedule:[],shopping:[]})"),false);
+ assert.equal(b.eval("valid({records:[{id:'x',type:'nap',date:'d'}],schedule:[],shopping:[]})"),true);
+ assert.equal(b.eval("known({records:[{id:'x',type:'nap',date:'d'}],schedule:[],shopping:[]}).records.length"),0);
+ for(const bad of ["{id:'x',type:'nap'}","{id:'x',date:'d'}","null","{id:'x',type:'__proto__',date:1}"])assert.equal(b.eval(`valid({records:[${bad}],schedule:[],shopping:[]})`),false,bad);
  assert.equal(b.eval("valid({records:[{id:'x',type:'sleep',date:'d'}],schedule:[],shopping:[]})"),false);
 });
 

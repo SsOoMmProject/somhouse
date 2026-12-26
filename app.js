@@ -7,10 +7,14 @@ function valid(d){
   const fields=(x,required)=>object(x)&&Object.values(x).every(v=>typeof v==='string')&&required.every(k=>typeof x[k]==='string'&&x[k].length>0);
   if(!object(d)||!['records','schedule','shopping'].every(k=>Array.isArray(d[k])))return false;
   const need={feeding:['category','amount'],sleep:['category'],diaper:['category'],activity:['category'],hospital:['hospital','reason']};
-  return d.records.every(x=>Object.hasOwn(need,x?.type)&&fields(x,['id','type','date',...need[x.type]]))
+  return d.records.every(x=>object(x)&&fields(x,['id','type','date',...(Object.hasOwn(need,x.type)?need[x.type]:[])]))
     &&d.schedule.every(x=>fields(x,['id','date','title']))
     &&d.shopping.every(x=>fields(x,['id','title','quantity'])&&(x.done===undefined||['yes','no'].includes(x.done)));
 }
+// A phone still showing the page from before an update gets record types it does not know. It leaves those out and keeps
+// working; refusing them would hide every record of the family until the page is opened again.
+const RECORD_TYPES=['feeding','sleep','diaper','activity','hospital'];
+function known(d){return d.records.every(x=>RECORD_TYPES.includes(x.type))?d:{...d,records:d.records.filter(x=>RECORD_TYPES.includes(x.type))};}
 // The old device key is read only, and is automatically merged after login.
 const shared=window.SomhouseShared?new window.SomhouseShared.Client():null;
 let mode=shared?.token?'shared':'login', sharedReady=false, busy=false, refreshing=false, refreshTask=null, migratedRaw, legacyWarning='', needsRender=false;
@@ -127,8 +131,8 @@ function refreshShared(force=false){
    const next=await loadFamilyData();
    if(shared.token!==token)return;
    if(!valid(next))throw Error('기록을 확인하지 못했어요. 다시 연결하고 있습니다.');
-   const changed=JSON.stringify(next)!==JSON.stringify(data)||(['review','home'].includes(page)&&JSON.stringify(shared.googleStatus)!==statusBefore)||(page==='review'&&JSON.stringify(reviewItems())!==reviewBefore)||featureHost.stamp()!==featuresBefore,wasReady=sharedReady;
-   data=next;sharedReady=true;missedPolls=0;lastSync=Date.now();if(changed)needsRender=true;
+   const changed=JSON.stringify(known(next))!==JSON.stringify(data)||(['review','home'].includes(page)&&JSON.stringify(shared.googleStatus)!==statusBefore)||(page==='review'&&JSON.stringify(reviewItems())!==reviewBefore)||featureHost.stamp()!==featuresBefore,wasReady=sharedReady;
+   data=known(next);sharedReady=true;missedPolls=0;lastSync=Date.now();if(changed)needsRender=true;
    message(shared.readOnly?'게스트 보기예요. 실제 가족 기록이 아닌 예시 기록이에요. 입력창은 열어 볼 수 있지만 저장·수정·삭제는 되지 않아요.':'기록은 자동으로 저장되고 가족과 함께 업데이트돼요.'+legacyWarning);
    if((needsRender||!wasReady)&&(!editingScreen()||!wasReady))render();else connectionView();
    if(quickPending)setTimeout(runQuick,0);
@@ -154,7 +158,7 @@ async function sharedChange(operation,wait=true){
   const next=await operation();
   if(shared.token!==token)return false;
   if(!valid(next))throw Error('저장 결과를 확인하지 못했어요. 입력을 유지하고 다시 연결해 주세요.');
-  data=next;message('저장했어요. 가족의 기록에 반영됐어요.');return true;
+  data=known(next);message('저장했어요. 가족의 기록에 반영됐어요.');return true;
  }catch(error){
   if(shared.token===token){
    if(error.status===401)showLogin(error.message);else message(error.message);
@@ -167,7 +171,6 @@ async function changeItem(k,x,remove=false){return sharedChange(()=>remove?share
 const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],activity:[['date','시작 시각','datetime-local',1],['end','끝 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
 const choices={category:['모유','분유','혼합','우유','기타'],'sleep.category':['낮잠','밤잠'],'diaper.category':['소변','대변','둘 다'],'activity.category':['놀이','터미타임','기타']};
 const diaperIcons={소변:'💧',대변:'💩','둘 다':'💧💩'},activityIcons={놀이:'🧸',터미타임:'🐢',기타:'✨'};
-const RECORD_TYPES=['feeding','hospital','sleep','diaper','activity'];
 // '누구 일정': family, parents and each registered child; '아기' only until a name is registered (or on old items).
 function children(){return Array.isArray(shared?.settings?.children)?shared.settings.children:[];}
 function whoChoices(current){const list=['가족','엄마','아빠',...children()];if(!children().length)list.push('아기');if(current&&!list.includes(current))list.push(current);return list;}
@@ -435,7 +438,7 @@ async function alarmSwitch(kind,on){
  try{
   const result=await shared.request('/api/feeding-alarm','POST',{kind,enabled:on});
   if(shared.token!==token)return;
-  if(valid(result.data))data=result.data;
+  if(valid(result.data))data=known(result.data);
   if(result.settings)shared.settings={...shared.settings,...result.settings};
   if('google_status' in result){shared.sources=result.sources||shared.sources;shared.googleStatus=result.google_status||null;}
   message(on?`${name}을 켰어요. 알람 시각이 되면 Google 캘린더 알림이 와요.`:`${name}을 껐어요. 캘린더의 알람 일정도 곧 지워져요.`);
@@ -532,7 +535,7 @@ async function addChild(){
 }
 async function saveChildren(list,rename){
  if(busy)return false;busy=true;connectionView();
- try{const result=await shared.saveSettings(list,rename);data=result.data;message(`아기 이름을 저장했어요: ${children().join(', ')||'없음'}${result.moved?` · 일정 ${result.moved}개를 옮겼어요`:''}`);return true;}
+ try{const result=await shared.saveSettings(list,rename);data=known(result.data);message(`아기 이름을 저장했어요: ${children().join(', ')||'없음'}${result.moved?` · 일정 ${result.moved}개를 옮겼어요`:''}`);return true;}
  catch(error){alert(error.message);return false;}
  finally{busy=false;connectionView();}
 }
