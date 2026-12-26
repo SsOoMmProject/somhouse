@@ -479,6 +479,7 @@ class FamilyAPI(unittest.TestCase):
             self.assertEqual(whose(names(["바다", "솜이"], {"솜이": "바다", "바다": "솜이"})[1]), {"old": "바다", "two": "솜이"})
             # A removed baby's records keep the name, so adding the baby again brings them back.
             self.assertEqual(whose(names(["바다"])[1]), {"old": "바다", "two": "솜이"})
+            self.request("/api/stopwatch", "POST", {"action": "stop", "id": body["settings"]["stopwatch"]["id"]}, token)
             self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "start", "kind": "play", "child": "없는아기"}, token)[0], 400)
         finally:
             with self.store.connect() as db:
