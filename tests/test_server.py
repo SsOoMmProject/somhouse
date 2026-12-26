@@ -101,6 +101,15 @@ class FamilyAPI(unittest.TestCase):
         with reopened.connect() as db:
             self.assertEqual(reopened.state(db)["shopping"], [a])
 
+    def test_a_random_token_that_looks_like_another_familys_still_signs_in(self):
+        # One home token in 4096 begins with "f-", the start of the other families' tokens.
+        for token in ("f-" + "x" * 41, "f-" + "0123456789abcdef" + "x" * 25):
+            with patch("secrets.token_urlsafe", lambda _size: token):
+                self.assertEqual(self.login(), token)
+            self.assertEqual(self.request("/api/data", token=token)[0], 200)
+        self.assertEqual(self.request("/api/data", token="f-0123456789abcdef.x")[0], 401)
+        self.assertEqual(self.request("/api/data", token="f-nothing")[0], 401)
+
     def test_guest_sees_only_demo_records_and_can_change_nothing(self):
         family = self.login()
         secret = {"id": "real", "type": "hospital", "date": "2026-11-01T10:00", "hospital": "실제병원", "reason": "비공개"}

@@ -19,6 +19,7 @@ from datetime import datetime
 HOME = "home"
 TOKEN_PREFIX = "f-"
 ID_PATTERN = re.compile(r"[0-9a-f]{16}")
+FAMILY_TOKEN = re.compile(re.escape(TOKEN_PREFIX) + r"([0-9a-f]{16})\.")
 EMAIL_PATTERN = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}")
 INVITE_SECONDS = 7 * 86400
 MAX_FAMILIES = 20
@@ -53,11 +54,12 @@ def normalize_email(value):
 
 
 def family_of_token(token):
-    """The family id a session token belongs to: HOME for the original tokens, else the id in its prefix."""
-    if not token.startswith(TOKEN_PREFIX):
-        return HOME
-    family = token[len(TOKEN_PREFIX):].split(".", 1)[0]
-    return family if ID_PATTERN.fullmatch(family) else None
+    """The family id a session token belongs to: HOME for the original tokens, else the id in its prefix.
+
+    A home token is random and may itself begin with "f-", so only the whole prefix with its dot counts.
+    """
+    found = FAMILY_TOKEN.match(token)
+    return found[1] if found else HOME
 
 
 def session_prefix(family):
