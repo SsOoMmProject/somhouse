@@ -279,3 +279,14 @@ test('the same names in another order are not sent as a rename', async () => {
   await b.eval('manageChildren()');
   assert.equal(JSON.stringify(sent), JSON.stringify([[['솜이2', '솜이'], null], [['솜이', '하늘'], {'솜이2': '하늘'}]]));
 });
+
+test('a new record made by any feature belongs to the baby on screen; saving an old one again does not move it', async () => {
+  const b = browser({server: twins()});
+  await b.login();
+  await click(b, {child: '솜이2'});
+  await b.eval("changeItem('records',{id:'n',type:'diaper',date:'2026-11-20T10:00',category:'소변',memo:''})");
+  assert.equal(b.server.data.records.find(x => x.id === 'n').child, '솜이2');
+  await b.eval("changeItem('records',{...data.records.find(x=>x.id==='old'),amount:'95ml'})");
+  assert.equal(b.server.data.records.find(x => x.id === 'old').child, undefined);
+  assert.equal(b.eval("SomhouseFeatures.records().some(x=>x.id==='old')"), false, 'features count the baby on screen');
+});

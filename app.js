@@ -167,7 +167,11 @@ async function sharedChange(operation,wait=true){
   return false;
  }finally{busy=false;connectionView();}
 }
-async function changeItem(k,x,remove=false){return sharedChange(()=>remove?shared.remove(k,x.id):shared.put(k,x),!featureHost.queues());}
+async function changeItem(k,x,remove=false){
+ // Whichever button or feature made it, a new record belongs to the baby on screen.
+ if(k==='records'&&!remove&&!data.records.some(r=>r.id===x.id))x=withChild(x);
+ return sharedChange(()=>remove?shared.remove(k,x.id):shared.put(k,x),!featureHost.queues());
+}
 const schemas={diaper:[['date','시각','datetime-local',1],['category','종류','select',1],['memo','메모','textarea',0]],activity:[['date','시작 시각','datetime-local',1],['end','끝 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],sleep:[['date','잠든 시각','datetime-local',1],['end','깬 시각 (선택)','datetime-local',0],['category','종류','select',1],['memo','메모','textarea',0]],feeding:[['date','날짜와 시간','datetime-local',1],['category','수유 종류','select',1],['amount','양','text',1],['memo','메모','textarea',0]],hospital:[['date','날짜와 시간','datetime-local',1],['hospital','병원','text',1],['reason','방문 이유','text',1],['memo','메모','textarea',0]],diary:[['date','날짜','date',1],['title','제목 (선택)','text',0],['text','오늘 있었던 일','textarea',1]],milestone:[['date','날짜','date',1],['title','처음 해낸 일','text',1],['memo','메모','textarea',0]],schedule:[['date','날짜와 시간','datetime-local',1],['who','누구 일정','select',0],['title','일정 이름','text',1],['place','장소 (선택)','text',0],['memo','메모','textarea',0]],shopping:[['title','품목','text',1],['quantity','수량','text',1],['date','구매 예정일 (선택)','date',0],['memo','메모','textarea',0],['url','상품 링크 (선택)','url',0]]};
 const choices={category:['모유','분유','혼합','우유','기타'],'sleep.category':['낮잠','밤잠'],'diaper.category':['소변','대변','둘 다'],'activity.category':['놀이','터미타임','기타']};
 const diaperIcons={소변:'💧',대변:'💩','둘 다':'💧💩'},activityIcons={놀이:'🧸',터미타임:'🐢',기타:'✨'};
