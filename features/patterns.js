@@ -92,7 +92,7 @@
   function dayView() {
     const now = new Date(), current = S.localDateTime(now), latest = current.slice(0, 10);
     const day = DAY_RE.test(ui.day) && ui.day < latest ? ui.day : latest;
-    const entries = dayEntries(data.records, day, host.timeline(), now);
+    const entries = dayEntries(host.records(), day, host.timeline(), now);
     const placed = new Map();
     for (const kind of ['feed', 'diaper', 'other']) {
       const lane = entries.filter(x => x.kind === kind);
@@ -139,8 +139,8 @@
   function gapView() {
     const days = typeof statsDays !== 'undefined' && [7, 30].includes(statsDays) ? statsDays : 7, now = new Date();
     const periods = [7, 30].map(n => `<button type="button" data-stats-days="${n}" class="secondary" aria-pressed="${n === days}">${n}일</button>`).join('');
-    const feed = gapRows(feedingGaps(data.records, days, now), 'feed', '수유 간격');
-    const wake = gapRows(wakeGaps(data.records, days, now), 'wake', '깨어 있던 시간');
+    const feed = gapRows(feedingGaps(host.records(), days, now), 'feed', '수유 간격');
+    const wake = gapRows(wakeGaps(host.records(), days, now), 'wake', '깨어 있던 시간');
     const block = (title, part, note) => `<h3>${title}</h3><p class="caption">${days}일 평균 <strong>${esc(part.avg)}</strong> · ${part.count}번 · ${note}</p><div class="pt-rows">${part.html}</div>`;
     return `<section class="card pattern fx-pt-gap" aria-label="간격 패턴"><h2>간격 패턴</h2><div class="quick stats-period" aria-label="조회 기간">${periods}</div>`
       + `<p class="caption">막대 하나가 간격 한 번이에요. 위 끝까지가 8시간이고, 오른쪽은 그날 평균이에요. 막대를 누르면 그 기록을 고칠 수 있어요.</p>`
