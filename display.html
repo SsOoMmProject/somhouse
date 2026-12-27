@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>솜하우스 집 화면</title><link rel="icon" href="icon-192.png">
+<style>
+/* Drawn for a Nest Hub (1024×600) and seen from across the room; every size follows the width of the screen. */
+:root{--bg:#f8f5ef;--card:#fff;--line:#e9e9e0;--ink:#2f4a3b;--soft:#5f6c64;--accent:#587b68;--warn-bg:#fdecd2;--warn:#8a5a10}
+:root.night{--bg:#12100d;--card:#1d1a16;--line:#2f2a24;--ink:#d9cfc0;--soft:#9b9184;--accent:#8fae9b;--warn-bg:#3a2a12;--warn:#e9c07f}
+*{box-sizing:border-box;margin:0}
+html{font-size:1.5625vw}
+body{height:100vh;overflow:hidden;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;display:flex;flex-direction:column;gap:1rem;padding:1.4rem 1.6rem}
+header{display:flex;align-items:baseline;justify-content:space-between}
+header span{font-size:1.5rem;color:var(--soft);font-weight:600}
+#clock{font-size:3.4rem;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums}
+#tiles{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;min-height:0}
+#tiles>div,#below>div{background:var(--card);border:1px solid var(--line);border-radius:1.4rem;padding:1.2rem 1.3rem;min-width:0;overflow:hidden}
+#tiles>div{display:flex;flex-direction:column;justify-content:center;gap:.7rem}
+#tiles .name{font-size:1.35rem;font-weight:600;color:var(--soft)}
+#tiles strong{font-size:2.7rem;line-height:1.15;word-break:keep-all}
+#tiles .what{font-size:1.35rem}
+#tiles .hint{font-size:1.2rem;color:var(--accent);font-weight:600}
+#below{display:grid;grid-template-columns:1fr 2fr;gap:1rem}
+#below>div{font-size:1.25rem;line-height:1.5;height:11.4rem}
+#below h2{font-size:1.1rem;color:var(--soft)}
+#below p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#below b{color:var(--accent)}
+#state{font-size:1.15rem;color:var(--soft)}
+#state.late{background:var(--warn-bg);color:var(--warn);border-radius:.8rem;padding:.5rem 1rem;font-weight:700}
+</style></head>
+<body>
+<header><span id="day">솜하우스</span><b id="clock">--:--</b></header>
+<section id="tiles" aria-label="지금 아기 상태"></section>
+<section id="below"><div id="today"></div><div id="plans"></div></section>
+<p id="state" role="status">불러오고 있어요…</p>
+<script src="service.js"></script><script src="display.js"></script>
+</body></html>

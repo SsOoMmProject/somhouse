@@ -33,6 +33,7 @@ from demo import GUEST, READ_ONLY_MESSAGE, demo_payload
 from sleep_wake import end_open_sleep, end_sleep_on_feeding
 import google_web
 import chatgpt_plan
+import display
 from google_setup import provision
 import families
 from families import HOME, Refused, Registry, family_of_token, session_prefix
@@ -45,7 +46,8 @@ DEFAULT_DATA = Path.home() / "Library/Application Support/Somhouse"
 DEFAULT_RETURN = "https://ssoommproject.github.io/somhouse/"
 KINDS = ("records", "schedule", "shopping")
 STATIC = {"index.html", "app.js", "ai-direct.js", "ai-help.js", "insights.js", "service.js", "shared.js", "config.js", "style.css",
-          "manifest.webmanifest", "icon-192.png", "icon-512.png", "about.html", "privacy.html", "terms.html"}
+          "manifest.webmanifest", "icon-192.png", "icon-512.png", "about.html", "privacy.html", "terms.html",
+          "display.html", "display.js"}
 ITERATIONS = 600_000
 MAX_BODY = 4 * 1024 * 1024
 MIN_PASSWORD_LENGTH = 12
@@ -1006,6 +1008,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {"ok": True})
                 return
             store = self.server.store
+            if path == "/api/display" and self.command == "GET":
+                # A screen at home with its own key (display.py). The key opens nothing else.
+                if not display.key_matches(store.directory, self.headers.get("Authorization")):
+                    raise Problem(401, "화면 연결이 해제됐어요. 맥미니에서 다시 연결해 주세요.")
+                with store.lock, store.connect() as db:
+                    result = display.payload(store, db, self.server.google)
+                self.respond(200, result)
+                return
             if path == "/api/google/start" and self.command == "POST":
                 self.respond(200, self.google_start())
                 return
@@ -1347,7 +1357,8 @@ def main():
     parser.add_argument("command", choices=("init", "serve", "password", "backup", "restore",
                         "ai-status", "ai-config", "ai-test", "ai-disconnect",
                         "antigravity-config", "antigravity-test", "keep-config", "keep-test", "keep-status",
-                        "google-status", "google-retry", "google-backfill", "delete-record", "guest", "google-web-client", "families"),
+                        "google-status", "google-retry", "google-backfill", "delete-record", "guest", "google-web-client", "families",
+                        "display-key", "display-off"),
                         nargs="?", default="serve")
     parser.add_argument("--kind", choices=KINDS, help="delete-record: 기록 종류")
     parser.add_argument("--item-id", help="delete-record: 삭제할 기록 ID")
@@ -1384,6 +1395,14 @@ def main():
         except (OSError, ValueError) as error:
             parser.exit(1, f"{error}\n")
         print(f"Google 웹 로그인 설정을 저장했습니다. 리디렉션 URI: {redirect}\n서버를 다시 시작할 필요는 없습니다.")
+        return
+    if args.command in ("display-key", "display-off"):
+        # The key itself is never printed: whoever sends the page to a screen reads the file.
+        if args.command == "display-off":
+            print("집 화면 연결을 해제했습니다." if display.revoke_key(args.data_dir) else "연결된 집 화면이 없습니다.")
+        else:
+            print(f"집 화면 열쇠를 새로 만들었습니다. 전에 연결한 화면은 해제됩니다: {display.issue_key(args.data_dir)}")
+        print("서버를 다시 시작할 필요는 없습니다.")
         return
     if args.command == "delete-record":
         delete_record(args.data_dir, args.kind, args.item_id)
