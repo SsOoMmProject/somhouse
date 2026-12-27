@@ -1,4 +1,5 @@
 """The home screen without a sign-in: what its key opens, what it never shows, and how it is taken back."""
+import io
 import json
 import os
 import stat
@@ -7,15 +8,17 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import display
-from server import FamilyServer, Store
+from server import FamilyServer, Store, main as server_main
 
 
 class DisplayScreen(unittest.TestCase):
@@ -115,6 +118,45 @@ class DisplayScreen(unittest.TestCase):
         self.assertEqual(self.get("/api/display", path.read_text().strip())[0], 200)
         self.assertIn("해제했습니다", run("display-off"))
         self.assertFalse(path.exists())
+
+    def test_only_home_addresses_can_turn_the_screen_on(self):
+        for url in ("http://127.0.0.1:9000/launch", "http://localhost/launch", "https://192.168.0.5/a?b=c",
+                    "http://10.1.2.3/", "http://172.16.0.9/", "http://[::1]:9000/launch"):
+            display.check_launch(url, "")
+        for url in (None, "", "192.168.0.5/launch", "ftp://192.168.0.5/", "file:///etc/hosts", "http://example.com/",
+                    "http://8.8.8.8/", "http://172.32.0.1/", "http://169.254.169.254/", "http://0.0.0.0/",
+                    "http://192.168.0.5.example.com/", "http://user:pass@192.168.0.5/", "http://192.168.0.5:99999/",
+                    "http://192.168.0.5/ a", "http://192.168.0.5/\n"):
+            with self.assertRaises(ValueError, msg=url):
+                display.check_launch(url, "")
+        with self.assertRaises(ValueError):
+            display.check_launch("http://127.0.0.1/", "fake\ntoken")
+
+    def test_launch_command_saves_privately_and_prints_neither_address_nor_token(self):
+        path = Path(self.temp.name) / display.LAUNCH_FILE
+
+        def run(url, token):
+            said = io.StringIO()
+            with patch.object(sys, "argv", ["server.py", "display-launch", "--url", url, "--data-dir", self.temp.name]), \
+                    patch("server.getpass.getpass", return_value=token), patch("server.os.umask"), \
+                    redirect_stdout(said), redirect_stderr(said):
+                try:
+                    server_main()
+                except SystemExit as stop:
+                    return stop.code, said.getvalue()
+            return 0, said.getvalue()
+
+        code, said = run("http://example.com/launch", "fake-token")
+        self.assertEqual((code, path.exists()), (2, False))
+        self.assertNotIn("example.com", said)
+        for token in ("", "fake-token"):
+            code, said = run("http://192.168.0.5:9000/launch", token)
+            self.assertEqual(code, 0, said)
+            self.assertNotIn("192.168.0.5", said)
+            self.assertNotIn("fake-token", said)
+            self.assertEqual(json.loads(path.read_text()), {"url": "http://192.168.0.5:9000/launch", "token": token})
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertEqual(self.get("/" + display.LAUNCH_FILE)[0], 404)
 
 
 if __name__ == "__main__":

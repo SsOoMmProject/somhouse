@@ -1,5 +1,5 @@
 """Regression checks using temporary SQLite, synthetic family data and HTTP fixtures."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import display
 from google_records import (GoogleAPI, GoogleAuthError, GoogleError, GoogleRecords, SEOUL, TAB,
                             encode, json_request, save_config, voice_payload)
 from server import Store, FamilyServer
@@ -258,6 +259,118 @@ class GoogleRegression(unittest.TestCase):
             self.assertEqual(parsed[1]['date'], '2026-01-01T15:00')
             self.assertEqual(parsed[1]['amount'], '120ml')
         self.assertEqual(voice_payload('솜하우스 수유 분유 120ml 오후 13시', datetime.now(SEOUL), 'c'), (True, None))
+
+    def bus_server(self, status=200, token=''):
+        """A fake bus alert server that notes each call and what was already saved when it came."""
+        store, hits = self.store, []
+        class Bus(BaseHTTPRequestHandler):
+            def do_POST(self):
+                free = store.lock.acquire(blocking=False)
+                if free:
+                    store.lock.release()
+                with store.connect() as db:
+                    saved = db.execute('SELECT COUNT(*) FROM google_voice_receipts WHERE accepted=1').fetchone()[0]
+                hits.append((self.command, self.path, self.headers.get('Authorization'), free, saved))
+                self.send_response(status)
+                if status == 302:
+                    self.send_header('Location', '/moved')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            do_GET = do_POST
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Bus)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join()))
+        display.save_launch(self.temp.name, f'http://127.0.0.1:{server.server_port}/launch', token)
+        return hits
+
+    @staticmethod
+    def spoken(voice_id, title='솜하우스 화면 켜기', minutes=0, **extra):
+        updated = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        return {'id': voice_id, 'title': title, 'status': 'needsAction',
+                'updated': updated.isoformat(timespec='milliseconds').replace('+00:00', 'Z'), **extra}
+
+    def statuses(self):
+        return [row[0] for row in self.rows('SELECT status FROM google_record_events ORDER BY seq')]
+
+    def review(self):
+        with self.store.connect() as db:
+            return self.bridge.status(db)['review']
+
+    def test_screen_command_calls_the_bus_server_once_and_makes_no_record(self):
+        hits = self.bus_server(token='fake-token')
+        task = self.spoken('screen')
+        self.bridge.record_voice(task)
+        # One POST, after the receipt was saved and with the store lock free.
+        self.assertEqual(hits, [('POST', '/launch', 'Bearer fake-token', True, 1)])
+        self.bridge.record_voice(task)
+        self.bridge.record_voice(dict(task, notes='나중에 적은 메모'))
+        GoogleRecords(Store(self.temp.name), self.config).record_voice(task)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual((self.statuses(), self.review()), (['화면 켜기 요청함'], 0))
+        self.assertFalse(self.rows('SELECT * FROM items'))
+        # Only the sheet gets it, and neither the address nor the token goes along.
+        self.assertEqual(self.rows('SELECT task_done,sheet_done FROM google_record_events'), [(1, 0)])
+        raw = self.rows('SELECT raw FROM google_record_events')[0][0]
+        self.assertNotIn('fake-token', raw)
+        self.assertNotIn('127.0.0.1', raw)
+
+    def test_screen_command_needs_the_exact_words_whatever_the_spacing(self):
+        hits = self.bus_server()
+        said = ('솜하우스 화면 켜기', '솜 하우스 화면켜기', '화면 켜 줘', '화면 켜줘', '화면 띄워 줘', '솜하우스 화면 켜 줘')
+        for index, title in enumerate(said):
+            self.bridge.record_voice(self.spoken(f'yes{index}', title))
+            self.assertEqual(len(hits), index + 1, title)
+        for index, title in enumerate(('거실 화면 켜 줘', '화면 켜기', '화면 꺼 줘', '솜하우스 화면 켜기 부탁')):
+            self.bridge.record_voice(self.spoken(f'no{index}', title))
+        self.assertEqual((len(hits), self.review()), (len(said), 1))
+
+    def test_old_completed_or_undated_screen_commands_are_ignored_for_good(self):
+        hits = self.bus_server()
+        for task in (self.spoken('old', minutes=4), self.spoken('done', status='completed'),
+                     self.spoken('undated', updated=None)):
+            self.bridge.record_voice(task)
+            self.bridge.record_voice(self.spoken(task['id'], notes='나중에 고침'))
+        self.assertEqual((hits, self.statuses(), self.review()), ([], [], 0))
+        self.bridge.record_voice(self.spoken('recent', minutes=2))
+        self.assertEqual(len(hits), 1)
+
+    def test_failed_screen_command_is_noted_and_the_next_feeding_is_still_saved(self):
+        for status in (500, 302):
+            with self.subTest(status=status), patch('sys.stderr', new_callable=io.StringIO) as output:
+                hits = self.bus_server(status, 'fake-token')
+                tasks = [self.spoken(f'screen{status}'), self.spoken(f'feed{status}', '솜하우스 수유 분유 120 밀리리터')]
+                with patch.object(self.bridge.api, 'tasks', return_value=tasks):
+                    self.bridge.pull()
+                    self.bridge.pull()
+                # A redirect is not followed and a failure is not repeated.
+                self.assertEqual([hit[:2] for hit in hits], [('POST', '/launch')])
+                self.assertEqual(self.statuses()[-2:], ['화면 켜기 실패', '저장'])
+                self.assertIn('화면 켜기', output.getvalue())
+                self.assertNotIn('fake-token', output.getvalue())
+                self.assertNotIn('127.0.0.1', output.getvalue())
+        amounts = [json.loads(body)['amount'] for (body,) in self.rows('SELECT body FROM items')]
+        self.assertEqual((amounts, self.review()), (['120ml', '120ml'], 0))
+
+    def test_unusable_launch_file_fails_without_a_call(self):
+        hits = self.bus_server()
+        path = Path(self.temp.name) / display.LAUNCH_FILE
+        with patch('sys.stderr', new_callable=io.StringIO):
+            path.chmod(0o644)
+            self.bridge.record_voice(self.spoken('open'))
+            for index, text in enumerate(('', '[]', '{}', '{"url": "http://example.com/launch"}')):
+                path.write_text(text)
+                path.chmod(0o600)
+                self.bridge.record_voice(self.spoken(f'broken{index}'))
+        self.assertEqual((hits, self.statuses()), ([], ['화면 켜기 실패'] * 5))
+
+    def test_screen_command_without_a_saved_address_stays_in_review(self):
+        self.bridge.record_voice(self.spoken('screen'))
+        self.bridge.record_voice(self.spoken('untagged', '화면 켜 줘'))
+        self.assertEqual((self.statuses(), self.review()), (['확인 필요'], 1))
+        self.assertFalse(self.rows('SELECT * FROM items'))
 
     def test_calendar_removing_tag_retracts_only_unedited_record_and_flags_future(self):
         event = {'id': 'a', 'summary': '솜하우스 수유 분유 120ml', 'start': {'dateTime': '2026-01-01T10:00:00+09:00'}}

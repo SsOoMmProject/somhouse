@@ -1358,7 +1358,7 @@ def main():
                         "ai-status", "ai-config", "ai-test", "ai-disconnect",
                         "antigravity-config", "antigravity-test", "keep-config", "keep-test", "keep-status",
                         "google-status", "google-retry", "google-backfill", "delete-record", "guest", "google-web-client", "families",
-                        "display-key", "display-off"),
+                        "display-key", "display-off", "display-launch"),
                         nargs="?", default="serve")
     parser.add_argument("--kind", choices=KINDS, help="delete-record: 기록 종류")
     parser.add_argument("--item-id", help="delete-record: 삭제할 기록 ID")
@@ -1374,6 +1374,7 @@ def main():
     parser.add_argument("--origin", action="append", default=[])
     parser.add_argument("--file", type=Path, help="관리자 복원용 JSON 파일 / google-web-client: 웹 OAuth JSON")
     parser.add_argument("--public-url", default="https://ssoomm-main.tail31d445.ts.net", help="google-web-client: 서버 공개 HTTPS 주소")
+    parser.add_argument("--url", help="display-launch: 버스 알림 서버의 '솜하우스 화면 켜기' 주소 (이 맥이나 집 안 사설 IP)")
     args = parser.parse_args()
     if args.chatgpt_local and (args.command != "serve" or args.data_dir.resolve() == DEFAULT_DATA.resolve() or args.port == 8787):
         parser.error("--chatgpt-local은 별도 --data-dir와 --port를 지정한 serve 명령에서 사용하세요.")
@@ -1403,6 +1404,14 @@ def main():
         else:
             print(f"집 화면 열쇠를 새로 만들었습니다. 전에 연결한 화면은 해제됩니다: {display.issue_key(args.data_dir)}")
         print("서버를 다시 시작할 필요는 없습니다.")
+        return
+    if args.command == "display-launch":
+        try:
+            display.check_launch(args.url, "")
+            display.save_launch(args.data_dir, args.url, getpass.getpass("토큰 (없으면 그냥 Enter): ").strip())
+        except ValueError as error:
+            parser.error(f"--url 과 토큰을 확인해 주세요. {error}")
+        print("화면 켜기 주소를 저장했습니다. 서버를 다시 시작할 필요는 없습니다.")
         return
     if args.command == "delete-record":
         delete_record(args.data_dir, args.kind, args.item_id)

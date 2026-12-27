@@ -1,6 +1,7 @@
 """Deliver the local record journal and import tagged Google Tasks."""
 from datetime import datetime, timedelta, timezone
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+import display
 from google_delivery import eligible, failure, success
 
 
@@ -31,6 +33,8 @@ HEADERS = ["이벤트 ID", "수집 시각 (서울)", "출처", "동작", "유형
            "음성 Task ID", "처리 상태", "원본 제목", "원본 데이터 (JSON)"]
 SEOUL = ZoneInfo("Asia/Seoul")
 PREFIX = re.compile(r"^솜\s*하우스(?=$|[\s:：,])\s*[:：,]?\s*")
+SCREEN_COMMANDS = {"솜하우스화면켜기", "솜하우스화면켜줘", "솜하우스화면띄워줘", "화면켜줘", "화면띄워줘"}
+SCREEN_WINDOW = timedelta(minutes=3)
 VOLUME_UNIT = r"(?:ml|밀리\s*리터|미리|cc|씨씨)"
 SPOKEN_TIME = re.compile(r"(?:(오전|오후)\s*)?(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
 SCHEMA = """
@@ -290,6 +294,20 @@ def queue_event(db, binding, kind, item_id, raw, *, source="web", action="save",
     """, (binding, row, secrets.token_hex(16), now_seoul().isoformat(timespec="seconds"),
           source, action, kind, item_id, voice_id, status, title, encode(raw),
           skip_task))
+
+
+def screen_command(title):
+    return "".join(unicodedata.normalize("NFKC", title).split()) in SCREEN_COMMANDS
+
+
+def just_spoken(task):
+    """An unknown time counts as old: a screen must not turn on by surprise."""
+    try:
+        # Python 3.10 does not read the Z suffix.
+        updated = datetime.fromisoformat(str(task.get("updated")).replace("Z", "+00:00"))
+        return task.get("status") != "completed" and now_seoul() - updated <= SCREEN_WINDOW
+    except (TypeError, ValueError):
+        return False
 
 
 def voice_payload(title, captured, item_id):
@@ -691,6 +709,10 @@ class GoogleRecords:
                                  (self.binding, voice_id)).fetchone()
         if receipt and receipt[0]:
             captured = datetime.fromisoformat(receipt[0])
+        fingerprint = hashlib.sha256(encode([title, task.get("notes"), task.get("due")]).encode()).hexdigest()
+        if screen_command(title) and display.launch_saved(self.store.directory):
+            self.turn_on_screen(task, item_id, fingerprint, captured)
+            return
         tagged, parsed = voice_payload(title, captured, item_id)
         purchase = purchase_payload(title, item_id, self.shopping.settings)
         if purchase:
@@ -701,7 +723,6 @@ class GoogleRecords:
             tagged, parsed = True, ("shopping", purchase)
         if not tagged:
             return
-        fingerprint = hashlib.sha256(encode([title, task.get("notes"), task.get("due")]).encode()).hexdigest()
         with self.store.lock, self.store.connect() as db:
             row = db.execute("SELECT fingerprint,accepted FROM google_voice_receipts WHERE binding=? AND voice_id=?",
                              (self.binding, voice_id)).fetchone()
@@ -723,6 +744,29 @@ class GoogleRecords:
                         voice_id=voice_id, title=title, status="저장" if parsed else "확인 필요")
             db.execute("INSERT OR REPLACE INTO google_voice_receipts (binding,voice_id,fingerprint,accepted,captured) VALUES (?,?,?,?,?)",
                        (self.binding, voice_id, fingerprint, bool(parsed), captured.isoformat()))
+
+    def turn_on_screen(self, task, item_id, fingerprint, captured):
+        voice_id = task["id"]
+        with self.store.lock, self.store.connect() as db:
+            row = db.execute("SELECT fingerprint,accepted FROM google_voice_receipts WHERE binding=? AND voice_id=?",
+                             (self.binding, voice_id)).fetchone()
+            if row and (row[0] == fingerprint or row[1]):
+                return
+            # Saved before the call, and for ignored tasks too: a restart or a later edit never turns the screen on.
+            db.execute("INSERT OR REPLACE INTO google_voice_receipts (binding,voice_id,fingerprint,accepted,captured) VALUES (?,?,?,1,?)",
+                       (self.binding, voice_id, fingerprint, captured.isoformat()))
+        if not just_spoken(task):
+            return
+        # Outside the lock: a slow answer must not hold up the family's saves.
+        try:
+            display.launch(self.store.directory)
+            status = "화면 켜기 요청함"
+        except (OSError, ValueError, HTTPException) as error:
+            self.log("화면 켜기", error)
+            status = "화면 켜기 실패"
+        with self.store.lock, self.store.connect() as db:
+            queue_event(db, self.binding, "", item_id, task, source="tasks", action="display",
+                        voice_id=voice_id, title=task["title"], status=status)
 
     def deliver_task(self, event):
         _, _, _, _, source, action, kind, item_id, _, _, _, raw = event
