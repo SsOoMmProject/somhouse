@@ -10,6 +10,7 @@ import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
 
+PAGES = {"display.html", "display.js"}
 KEY_FILE = "display-key"
 RECORD_FIELDS = ("type", "date", "end", "category", "amount")
 RECORD_TYPES = ("feeding", "sleep", "diaper")
