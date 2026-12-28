@@ -30,7 +30,7 @@ from shopping_records import SCHEMA as SHOPPING_SCHEMA
 from google_delivery import SCHEMA as DELIVERY_SCHEMA
 from holidays import HolidayFeed, SCHEMA as HOLIDAY_SCHEMA, listing as holiday_listing
 from demo import GUEST, READ_ONLY_MESSAGE, demo_payload
-from sleep_wake import end_open_sleep, end_sleep_on_feeding
+from sleep_wake import child_of, end_open_sleep, end_sleep_on_feeding
 import google_web
 import chatgpt_plan
 from google_setup import provision
@@ -197,6 +197,16 @@ def valid_children(value):
             raise Problem(400, f"‘{name}’은 이미 등록돼 있어요.")
         names.append(name)
     return names
+
+
+def check_child(db, kind, item):
+    """A record's baby must be a registered name, or empty (which counts as the first baby)."""
+    if kind != "records" or not item.get("child"):
+        return item
+    row = db.execute("SELECT value FROM family_settings WHERE key='children'").fetchone()
+    if item["child"] not in (json.loads(row[0]) if row else []):
+        raise Problem(400, "등록된 아기 이름을 골라 주세요.")
+    return item
 
 
 def password_text(value):
@@ -1000,15 +1010,19 @@ class Handler(BaseHTTPRequestHandler):
         """
         body = self.body(4096)
         action, timer, now = body.get("action"), store.settings(db)["timer"], local_now()
+        # The baby is sent with the request so the feeding is saved for them in this one transaction.
+        child = check_child(db, "records", {"child": body.get("child") or ""})["child"]
         saved = None
         if action == "start":
             if timer:
                 raise Problem(409, "이미 직수 타이머가 돌고 있어요. 화면을 새로고침해 주세요.")
             side = body.get("side") if body.get("side") in TIMER_SIDES else TIMER_SIDES[0]
             timer = {"segments": [{"side": side, "start": now}], "by": username}
-            # Nursing means the baby is awake: the open sleep ends when the timer starts (cancel reopens it).
+            if child:
+                timer["child"] = child
+            # Nursing means the baby is awake: that baby's open sleep ends when the timer starts (cancel reopens it).
             store.snapshot(db)
-            woke = end_open_sleep(db, now[:16])
+            woke = end_open_sleep(db, now[:16], child)
             if woke:
                 timer["woke"] = {"id": woke["id"], "end": woke["end"]}
                 self.queue_change(db, google, keep, woke)
@@ -1022,6 +1036,11 @@ class Handler(BaseHTTPRequestHandler):
                                           "start": now})
             elif action == "finish":
                 saved = timer_feeding(timer, now)
+                # The baby it was started for wins; a timer from before babies were told apart takes the finisher's.
+                row = db.execute("SELECT value FROM family_settings WHERE key='children'").fetchone()
+                owner = timer.get("child") or child
+                if owner and owner in (json.loads(row[0]) if row else []):
+                    saved["child"] = owner
                 self.save_item(db, store, google, keep, "records", saved)
                 timer = None
             else:
@@ -1059,6 +1078,9 @@ class Handler(BaseHTTPRequestHandler):
             by = body.get("by")
             by = " ".join(by.split())[:10] if isinstance(by, str) and by.strip() else username
             current = {"id": secrets.token_hex(8), "kind": body["kind"], "start": local_now(), "by": by}
+            child = check_child(db, "records", {"child": body.get("child") or ""})["child"]
+            if child:
+                current["child"] = child
         elif action == "stop":
             # A phone that missed another phone's stop must not end a newer stopwatch.
             if current and body.get("id") == current.get("id"):
@@ -1215,7 +1237,7 @@ class Handler(BaseHTTPRequestHandler):
                         if google.calendar is not None:
                             result["calendar_events"] = google.calendar.view_events(db)
                 elif path == "/api/settings" and self.command == "PUT":
-                    # Children's names, shared by every phone. A rename also moves that child's schedules.
+                    # Children's names, shared by every phone. A rename also moves that child's schedules and records.
                     body = self.body(16 * 1024)
                     children = valid_children(body.get("children"))
                     rename = body.get("rename") or {}
@@ -1224,8 +1246,23 @@ class Handler(BaseHTTPRequestHandler):
                     moved = [(item_id, {**item, "who": rename[item["who"]]}) for item_id, item in
                              ((row[0], json.loads(row[1])) for row in db.execute("SELECT id,body FROM items WHERE kind='schedule'"))
                              if item.get("who") in rename]
-                    if moved:
+                    # Every record stays with its own baby: a rename, a new order or a baby added in front would
+                    # otherwise hand records without a (known) name to whoever is first now.
+                    before, kept = store.settings(db)["children"], []
+                    for item_id, text in db.execute("SELECT id,body FROM items WHERE kind='records'") if before else ():
+                        item = json.loads(text)
+                        owner = child_of(item, before)
+                        owner = rename.get(owner, owner)
+                        if owner in children and (item.get("child") in rename or child_of(item, children) != owner):
+                            kept.append((item_id, {**item, "child": owner}))
+                    if moved or kept:
                         store.snapshot(db)
+                    for item_id, item in kept:
+                        db.execute("UPDATE items SET body=? WHERE kind='records' AND id=?", (encode(item), item_id))
+                    for key in ("timer", "stopwatch"):
+                        running = store.settings(db)[key]
+                        if running and running.get("child") in rename:
+                            store.put_setting(db, key, {**running, "child": rename[running["child"]]})
                     db.execute("INSERT INTO family_settings VALUES('children',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                                (encode(children),))
                     for item_id, item in moved:
@@ -1320,7 +1357,7 @@ class Handler(BaseHTTPRequestHandler):
                         if kind not in KINDS or not isinstance(body.get("item"), dict):
                             raise Problem(400, "올바른 기록이 아닙니다.")
                         # The server assigns the ID that automatic import would have used.
-                        item = validate_item(kind, {**body["item"], "id": "review"})
+                        item = check_child(db, kind, validate_item(kind, {**body["item"], "id": "review"}))
                     try:
                         google.resolve_review(db, key, action, kind, item)
                     except LookupError:
@@ -1334,7 +1371,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not item_id or len(item_id) > 200:
                         raise Problem(400, "기록 ID를 확인해 주세요.")
                     if self.command == "PUT":
-                        item = validate_item(kind, self.body())
+                        item = check_child(db, kind, validate_item(kind, self.body()))
                         if item["id"] != item_id:
                             raise Problem(400, "기록 ID가 일치하지 않습니다.")
                         self.save_item(db, store, google, keep, kind, item)

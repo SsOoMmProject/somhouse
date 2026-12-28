@@ -51,14 +51,15 @@ function browser({trial=false,origin='http://localhost:8765',hash='',raw=JSON.st
    result={data:clone(server.data),settings:clone(server.settings)};
   }else if(url.endsWith('/api/timer')){
    const request=JSON.parse(options.body),settings=server.settings||{children:[]},timer=settings.timer;let saved;
-   if(request.action==='start')settings.timer={segments:[{side:request.side||'좌',start:server.clock||'2026-11-20T10:00:00'}],by:'family1'};
+   (server.timerCalls||=[]).push(request);
+   if(request.action==='start')settings.timer={segments:[{side:request.side||'좌',start:server.clock||'2026-11-20T10:00:00'}],by:'family1',...(request.child?{child:request.child}:{})};
    else if(request.action==='switch'){const last=timer.segments.at(-1);last.end='2026-11-20T10:08:00';timer.segments.push({side:last.side==='좌'?'우':'좌',start:'2026-11-20T10:08:00'});}
-   else if(request.action==='finish'){saved={id:'timer-1',type:'feeding',date:timer.segments[0].start.slice(0,16),category:'모유',amount:'15분',memo:'직수 타이머 · 좌 8분 · 우 7분'};server.data.records.push(saved);settings.timer=null;}
+   else if(request.action==='finish'){const child=timer.child||request.child;saved={id:'timer-1',type:'feeding',date:timer.segments[0].start.slice(0,16),category:'모유',amount:'15분',memo:'직수 타이머 · 좌 8분 · 우 7분',...(child?{child}:{})};server.data.records.push(saved);settings.timer=null;}
    else settings.timer=null;
    server.settings=settings;result={data:clone(server.data),settings:clone(settings),...(saved?{saved:clone(saved)}:{})};
   }else if(options.method==='PUT'){
    const item=JSON.parse(options.body),kind=url.split('/').at(-2);
-   server.data[kind]=server.data[kind].filter(x=>x.id!==item.id);server.data[kind].push(clone(item));if(item.type==='feeding'){const open=server.data.records.filter(x=>x.type==='sleep'&&!x.end&&x.date<item.date).sort((a,b)=>b.date.localeCompare(a.date))[0];if(open)open.end=item.date;}if(item.heard&&['분유','모유','혼합'].includes(item.category))(server.aliases||={})[item.heard]=item.category;result={data:clone(server.data),aliases:clone(server.aliases||{})};
+   server.data[kind]=server.data[kind].filter(x=>x.id!==item.id);server.data[kind].push(clone(item));if(item.type==='feeding'){const names=server.settings?.children||[],whose=x=>names.includes(x.child)?x.child:names[0]||'';const open=server.data.records.filter(x=>x.type==='sleep'&&!x.end&&x.date<item.date&&whose(x)===whose(item)).sort((a,b)=>b.date.localeCompare(a.date))[0];if(open)open.end=item.date;}if(item.heard&&['분유','모유','혼합'].includes(item.category))(server.aliases||={})[item.heard]=item.category;result={data:clone(server.data),aliases:clone(server.aliases||{})};
   }else if(options.method==='DELETE'){
    const parts=url.split('/'),kind=parts.at(-2),id=decodeURIComponent(parts.at(-1));server.data[kind]=server.data[kind].filter(x=>x.id!==id);result={data:clone(server.data)};
   }else result={data:clone(server.data),sources:server.sources,google_status:server.googleStatus,aliases:server.aliases,calendar_events:server.calendarEvents,holidays:server.holidays,read_only:server.readOnly,settings:server.settings};

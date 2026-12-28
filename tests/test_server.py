@@ -446,6 +446,97 @@ class FamilyAPI(unittest.TestCase):
                 db.execute("DELETE FROM users WHERE username='guest'")
                 db.execute("DELETE FROM family_settings")
 
+    def test_a_record_names_a_registered_baby_or_none(self):
+        token = self.login()
+        feeding = {"id": "c1", "type": "feeding", "date": "2026-11-20T10:00", "category": "분유", "amount": "120ml"}
+        try:
+            # Before any baby is registered only an empty child is accepted; old records keep working.
+            self.assertEqual(self.request("/api/items/records/c1", "PUT", feeding, token)[0], 200)
+            self.assertEqual(self.request("/api/items/records/c1", "PUT", {**feeding, "child": ""}, token)[0], 200)
+            self.assertEqual(self.request("/api/items/records/c1", "PUT", {**feeding, "child": "솜이"}, token)[0], 400)
+            self.assertEqual(self.request("/api/settings", "PUT", {"children": ["솜이", "솜이2"]}, token)[0], 200)
+            code, body, _ = self.request("/api/items/records/c1", "PUT", {**feeding, "child": "솜이2"}, token)
+            self.assertEqual((code, body["data"]["records"][0]["child"]), (200, "솜이2"))
+            for bad in ("엄마", "솜이3", " 솜이"):
+                self.assertEqual(self.request("/api/items/records/c1", "PUT", {**feeding, "child": bad}, token)[0], 400, bad)
+            self.assertEqual(self.request("/api/items/records/c1", "PUT", {**feeding, "child": 1}, token)[0], 400)
+            records = self.request("/api/data", token=token)[1]["data"]["records"]
+            self.assertEqual([x.get("child") for x in records], ["솜이2"], "a refused save changes nothing")
+            # Schedules are not checked: their '누구 일정' is a separate field.
+            plan = {"id": "s1", "date": "2026-11-20T10:00", "title": "검진", "child": "아무나"}
+            self.assertEqual(self.request("/api/items/schedule/s1", "PUT", plan, token)[0], 200)
+        finally:
+            with self.store.connect() as db:
+                db.execute("DELETE FROM family_settings")
+
+    def test_new_names_or_a_new_order_leave_every_record_with_its_baby(self):
+        token = self.login()
+        names = lambda children, rename=None: self.request("/api/settings", "PUT", {"children": children, **({"rename": rename} if rename else {})}, token)
+        whose = lambda body: {x["id"]: x.get("child") for x in body["data"]["records"]}
+        put = lambda item_id, **more: self.request("/api/items/records/" + item_id, "PUT", {
+            "id": item_id, "type": "feeding", "date": "2026-11-20T10:00", "category": "분유", "amount": "120ml", **more}, token)
+        try:
+            put("old")
+            self.assertEqual(whose(names(["솜이"])[1]), {"old": None}, "the only baby needs no name on the record")
+            self.assertEqual(whose(names(["하늘", "솜이"])[1]), {"old": "솜이"}, "a baby added in front does not take the old records")
+            put("two", child="하늘")
+            self.request("/api/stopwatch", "POST", {"action": "start", "kind": "tummy", "child": "하늘"}, token)
+            code, body, _ = names(["바다", "솜이"], {"하늘": "바다"})
+            self.assertEqual((code, whose(body), body["settings"]["stopwatch"]["child"]), (200, {"old": "솜이", "two": "바다"}, "바다"))
+            self.assertEqual(whose(names(["솜이", "바다"])[1]), {"old": "솜이", "two": "바다"})
+            # Both renamed at once, each into the other's old name.
+            self.assertEqual(whose(names(["바다", "솜이"], {"솜이": "바다", "바다": "솜이"})[1]), {"old": "바다", "two": "솜이"})
+            # A removed baby's records keep the name, so adding the baby again brings them back.
+            self.assertEqual(whose(names(["바다"])[1]), {"old": "바다", "two": "솜이"})
+            self.request("/api/stopwatch", "POST", {"action": "stop", "id": body["settings"]["stopwatch"]["id"]}, token)
+            self.assertEqual(self.request("/api/stopwatch", "POST", {"action": "start", "kind": "play", "child": "없는아기"}, token)[0], 400)
+        finally:
+            with self.store.connect() as db:
+                db.execute("DELETE FROM family_settings")
+
+    def test_a_feeding_or_timer_wakes_only_its_own_baby(self):
+        import server as server_module
+        token = self.login()
+        put = lambda item: self.request("/api/items/records/" + item["id"], "PUT", item, token)
+        ends = lambda body: {x["id"]: x.get("end") for x in body["data"]["records"] if x["type"] == "sleep"}
+        try:
+            self.assertEqual(self.request("/api/settings", "PUT", {"children": ["솜이", "솜이2"]}, token)[0], 200)
+            # An old sleep (no baby) is the first baby's; the second baby has their own.
+            put({"id": "s-old", "type": "sleep", "date": "2026-11-20T09:00", "end": "", "category": "낮잠"})
+            put({"id": "s-two", "type": "sleep", "date": "2026-11-20T09:10", "end": "", "category": "낮잠", "child": "솜이2"})
+            body = put({"id": "f2", "type": "feeding", "date": "2026-11-20T09:30", "category": "분유", "amount": "80ml", "child": "솜이2"})[1]
+            self.assertEqual(ends(body), {"s-old": "", "s-two": "2026-11-20T09:30"}, "the second baby's feeding leaves the first asleep")
+            body = put({"id": "f1", "type": "feeding", "date": "2026-11-20T09:40", "category": "분유", "amount": "80ml"})[1]
+            self.assertEqual(ends(body)["s-old"], "2026-11-20T09:40", "no baby means the first")
+
+            # The timer carries the baby: its start wakes only that baby, and finishing saves the feeding for them at once.
+            put({"id": "s-a", "type": "sleep", "date": "2026-11-20T10:00", "end": "", "category": "낮잠", "child": "솜이"})
+            put({"id": "s-b", "type": "sleep", "date": "2026-11-20T10:00", "end": "", "category": "낮잠", "child": "솜이2"})
+            with patch.object(server_module, "local_now", lambda: "2026-11-20T10:30:00"):
+                self.assertEqual(self.request("/api/timer", "POST", {"action": "start", "child": "솜이3"}, token)[0], 400)
+                self.assertEqual(self.request("/api/timer", "POST", {"action": "start", "child": 1}, token)[0], 400)
+                started = self.request("/api/timer", "POST", {"action": "start", "side": "좌", "child": "솜이2"}, token)[1]
+            self.assertEqual((started["settings"]["timer"]["child"], started["woke"]["id"]), ("솜이2", "s-b"))
+            self.assertEqual(ends(started)["s-a"], "")
+            # Finished from a phone that picked the other baby: the timer's own baby wins.
+            with patch.object(server_module, "local_now", lambda: "2026-11-20T10:45:00"):
+                done = self.request("/api/timer", "POST", {"action": "finish", "child": "솜이"}, token)[1]
+            self.assertEqual(done["saved"]["child"], "솜이2")
+            self.assertEqual({x["id"]: x for x in done["data"]["records"]}[done["saved"]["id"]]["child"], "솜이2")
+            self.assertEqual(ends(done)["s-a"], "")
+            # A timer started without a baby wakes the first baby; its feeding goes to the finisher's pick, else the first.
+            with patch.object(server_module, "local_now", lambda: "2026-11-20T11:00:00"):
+                started = self.request("/api/timer", "POST", {"action": "start"}, token)[1]
+                self.assertEqual(started["woke"]["id"], "s-a")
+                done = self.request("/api/timer", "POST", {"action": "finish", "child": "솜이2"}, token)[1]
+                self.assertEqual(done["saved"]["child"], "솜이2")
+                self.request("/api/timer", "POST", {"action": "start"}, token)
+                done = self.request("/api/timer", "POST", {"action": "finish"}, token)[1]
+                self.assertNotIn("child", done["saved"])
+        finally:
+            with self.store.connect() as db:
+                db.execute("DELETE FROM family_settings")
+
     def test_login_stays_active_until_logout_and_stores_hashes(self):
         self.assertEqual(self.request("/api/data")[0], 401)
         self.assertEqual(self.request("/api/login", "POST", {"username": "family1", "password": "wrong"})[0], 401)

@@ -174,8 +174,11 @@
       return result;
     }
     // The shared direct-breastfeeding timer: start (with a side), switch, finish or cancel.
-    async timer(action, side) {
-      const token = this.token, result = await this.request('/api/timer', 'POST', side ? {action, side} : {action});
+    // `child` (a picked baby) goes with it so the server saves the feeding for that baby in one step.
+    async timer(action, side, child) {
+      const body = side ? {action, side} : {action};
+      if (child) body.child = child;
+      const token = this.token, result = await this.request('/api/timer', 'POST', body);
       if (token === this.token) {this.settings = result.settings; if (result.aliases) this.aliases = result.aliases;}
       return result;
     }
