@@ -4,28 +4,92 @@ It opens with its own key instead of a family sign-in. The key only opens GET /a
 screen, so hospital visits, memos on records and account addresses are never part of the answer.
 """
 import hmac
+import ipaddress
 import json
 import os
+import re
 import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 PAGES = {"display.html", "display.js"}
 KEY_FILE = "display-key"
+LAUNCH_FILE = "display-launch.json"
+LAUNCH_TIMEOUT = 5
+# Listed by hand: ipaddress.is_private also accepts link-local, test and reserved ranges.
+HOME_NETWORKS = tuple(ipaddress.ip_network(net) for net in
+                      ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"))
 RECORD_FIELDS = ("type", "date", "end", "category", "amount")
 RECORD_TYPES = ("feeding", "sleep", "diaper")
 RECORD_DAYS, PLAN_DAYS = 8, 7
 
 
-def issue_key(directory):
-    """Make a new key; the one before stops working at once, without a restart."""
-    path = Path(directory) / KEY_FILE
-    temporary = path.with_name(KEY_FILE + ".new")
+def write_private(path, text):
+    temporary = path.with_name(path.name + ".new")
     temporary.unlink(missing_ok=True)
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-        file.write("display-" + secrets.token_urlsafe(32) + "\n")
+        file.write(text)
     temporary.replace(path)
     return path
+
+
+def issue_key(directory):
+    """Make a new key; the one before stops working at once, without a restart."""
+    return write_private(Path(directory) / KEY_FILE, "display-" + secrets.token_urlsafe(32) + "\n")
+
+
+def check_launch(url, token):
+    """Raise ValueError unless this is a home address. The message never repeats the address or the token."""
+    problem = "이 맥(localhost)이나 집 안 사설 IP의 http(s) 주소만 쓸 수 있습니다."
+    if not isinstance(url, str) or not re.fullmatch(r"[!-~]+", url):
+        raise ValueError(problem)
+    try:
+        parts = urlsplit(url)
+        parts.port  # an invalid port raises here
+        home = parts.hostname == "localhost" or any(ipaddress.ip_address(parts.hostname or "") in net for net in HOME_NETWORKS)
+    except ValueError:
+        raise ValueError(problem) from None
+    if not home or parts.scheme not in ("http", "https") or "@" in parts.netloc or parts.fragment:
+        raise ValueError(problem)
+    if not isinstance(token, str) or not re.fullmatch(r"[!-~]*", token):
+        raise ValueError("토큰은 띄어쓰기 없는 영문, 숫자, 기호만 쓸 수 있습니다.")
+
+
+def save_launch(directory, url, token=""):
+    check_launch(url, token)
+    return write_private(Path(directory) / LAUNCH_FILE, json.dumps({"url": url, "token": token}) + "\n")
+
+
+def launch_saved(directory):
+    return (Path(directory) / LAUNCH_FILE).exists()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None  # urllib then raises HTTPError, so the token never reaches another address
+
+
+def launch(directory):
+    """Ask the bus alert server once to turn the screen on; any answer but 2xx raises."""
+    path = Path(directory) / LAUNCH_FILE
+    if path.stat().st_mode & 0o077:
+        raise PermissionError(LAUNCH_FILE)
+    config = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise ValueError(LAUNCH_FILE)
+    url, token = config.get("url"), config.get("token", "")
+    check_launch(url, token)
+    request = Request(url, data=b"", method="POST", headers={"Authorization": "Bearer " + token} if token else {})
+    try:
+        # A proxy set on this Mac must not see a home address or its token.
+        with build_opener(ProxyHandler({}), NoRedirect).open(request, timeout=LAUNCH_TIMEOUT):
+            pass
+    except HTTPError as error:
+        error.close()
+        raise
 
 
 def revoke_key(directory):
