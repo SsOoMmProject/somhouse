@@ -123,6 +123,15 @@ class FeatureItems(unittest.TestCase):
         for path in ("/features/not-there.js", "/sw-other.js", "/features/../server.py", "/features/x.py", "/features/%2e%2e/server.py"):
             self.assertEqual(self.request(path)[0], 404, path)
 
+    def test_the_screen_choice_stays_on_each_phone(self):
+        status, body = self.request("/features/theme.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"localStorage", body)
+        self.assertNotIn("theme", server_module.FEATURE_STORES)
+        token = self.login()
+        self.assertEqual(self.put(token, "theme", {"id": "a", "value": "dark"})[0], 400)
+        self.assertNotIn("features", self.request("/api/data", token=token)[1]["settings"])
+
 
 class FamilySeparation(unittest.TestCase):
     setUp = test_families.Families.setUp
