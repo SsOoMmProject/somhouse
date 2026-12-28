@@ -8,7 +8,7 @@
    Loaded before app.js; start() runs at the end of app.js. */
 (function (root) {
   'use strict';
-  const BUILD = 'future-1';
+  const BUILD = 'pr81';
   const GATES = {
     none: {label: '바로 가능', needs: '추가 조건 없음'},
     privacy: {label: '동의 필요', needs: '건강정보 별도 동의와 처리방침 갱신 뒤 다른 가족에게 공개'},
