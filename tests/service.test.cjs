@@ -108,3 +108,21 @@ test('a day of sleep splits naps and night sleep, crosses midnight and keeps the
  assert.equal(S.diaperDay(records,'2026-11-21',now).count,0);
  assert.equal(S.lastPoo(records,now).date,'2026-11-20T08:00');
 });
+
+test('activities are counted per day, and tummy time adds only the minutes of records with an end',()=>{
+ const S=require('../service.js'),now=new Date(2026,10,20,18,0);
+ const records=[
+  {id:'t1',type:'activity',date:'2026-11-20T09:00',end:'2026-11-20T09:10',category:'터미타임'},
+  {id:'t2',type:'activity',date:'2026-11-20T12:00',end:'',category:'터미타임'},
+  {id:'t3',type:'activity',date:'2026-11-20T15:00',end:'2026-11-20T15:05',category:'터미타임'},
+  {id:'p1',type:'activity',date:'2026-11-20T10:00',end:'2026-11-20T11:00',category:'놀이'},
+  {id:'later',type:'activity',date:'2026-11-20T19:00',end:'2026-11-20T19:30',category:'터미타임'},
+  {id:'f',type:'feeding',date:'2026-11-20T08:00',category:'분유',amount:'100ml'}];
+ const day=S.rangeSummary(records,'2026-11-20','2026-11-20',now);
+ assert.deepEqual([day.activityCount,day.tummyCount,day.tummyMinutes,day.count],[4,3,15,1]);
+ assert.equal(S.rangeSummary([],'2026-11-20','2026-11-20',now).activityCount,0);
+ assert.equal(S.tummyMinutes(records.filter(x=>x.id!=='later')),15);
+ const segments=S.daySegments(records,'2026-11-20',now);
+ assert.deepEqual(segments.activities.map(x=>[x.id,x.at,x.category]),[['t1',540,'터미타임'],['t2',720,'터미타임'],['t3',900,'터미타임'],['p1',600,'놀이']]);
+ assert.deepEqual(segments.diapers,[]);
+});
